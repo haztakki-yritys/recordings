@@ -334,4 +334,4 @@ composer test
 
 ## Licence
 
-Please see the [licence file](LICENSE.md) for more information.
+The MIT License (MIT). Please see the [licence file](LICENSE.md) for more information.
