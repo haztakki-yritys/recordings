@@ -434,81 +434,6 @@ class RecordingService
         }
     }
 
-    protected function creatorContextKey(): string
-    {
-        return 'recording.creator_id';
-    }
-
-    protected function restoreCreator(mixed $previousCreatorId): void
-    {
-        if ($previousCreatorId === null) {
-            Context::forget($this->creatorContextKey());
-
-            return;
-        }
-
-        Context::add($this->creatorContextKey(), $previousCreatorId);
-    }
-
-    protected function systemContextKey(): string
-    {
-        return 'recording.system';
-    }
-
-    protected function restoreSystem(mixed $previouslySystem): void
-    {
-        if ($previouslySystem === true) {
-            return;
-        }
-
-        Context::forgetHidden($this->systemContextKey());
-    }
-
-    protected function isRecordingAsSystem(): bool
-    {
-        return Context::getHidden($this->systemContextKey()) === true;
-    }
-
-    protected function eventDetailsContextKey(): string
-    {
-        return 'recording.event_details';
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    protected function eventDetails(): array
-    {
-        $details = Context::getHidden($this->eventDetailsContextKey());
-
-        return is_array($details) ? $details : [];
-    }
-
-    protected function restoreEventDetails(mixed $previousDetails): void
-    {
-        if ($previousDetails === null) {
-            Context::forgetHidden($this->eventDetailsContextKey());
-
-            return;
-        }
-
-        Context::addHidden($this->eventDetailsContextKey(), $previousDetails);
-    }
-
-    protected function ensureNew(Model $content): void
-    {
-        if ($content->exists) {
-            throw new LogicException('Only new content can be recorded. Revise an existing recording instead.');
-        }
-    }
-
-    protected function ensureParentSaved(?Recording $parent): void
-    {
-        if ($parent instanceof Recording) {
-            $this->ensureSaved($parent);
-        }
-    }
-
     protected function creatorId(): ?int
     {
         $creatorId = Context::get($this->creatorContextKey()) ?? $this->signedInCreatorId();
@@ -529,13 +454,6 @@ class RecordingService
     protected function signedInCreatorId(): mixed
     {
         return $this->isRecordingAsSystem() ? null : Auth::id();
-    }
-
-    protected function ensureCreatorOptional(): void
-    {
-        if (Recordings::requiresCreator() && ! $this->isRecordingAsSystem()) {
-            throw new LogicException('Nobody is set to record this change. Sign someone in, or use recordAs() in jobs and commands.');
-        }
     }
 
     /**
@@ -567,18 +485,6 @@ class RecordingService
         return $recording;
     }
 
-    /**
-     * @param  array<string, mixed>  $unsavedAttributes
-     */
-    protected function restoreUnsaved(Model $content, array $unsavedAttributes): void
-    {
-        $content->exists = false;
-        $content->wasRecentlyCreated = false;
-
-        $content->setRawAttributes([], true);
-        $content->setRawAttributes($unsavedAttributes);
-    }
-
     protected function lockActiveParent(?Recording $parent): void
     {
         if (! $parent instanceof Recording) {
@@ -590,11 +496,6 @@ class RecordingService
         if (! $parent->isActive()) {
             throw new LogicException('Nothing can be added to or moved into an archived or discarded recording.');
         }
-    }
-
-    protected function refreshFrom(Recording $recording, Recording $fresh): void
-    {
-        $recording->setRawAttributes(array_replace($recording->getAttributes(), $fresh->getAttributes()), true);
     }
 
     protected function rootIdUnder(?Recording $parent): ?int
@@ -626,26 +527,6 @@ class RecordingService
     }
 
     /**
-     * The tenant lock keeps top-level positions apart. With tenancy off there
-     * is no tenant row, so the oldest top-level recording is locked instead,
-     * and the highest position is read only once that lock is held.
-     */
-    protected function lockTopLevel(): void
-    {
-        if ($this->tenancy->isEnabled()) {
-            return;
-        }
-
-        $this->recordings()
-            ->withInactive()
-            ->whereNull('parent_id')
-            ->orderBy('id')
-            ->limit(1)
-            ->lockForUpdate()
-            ->value('id');
-    }
-
-    /**
      * @param  array<string, mixed>|null  $payload
      */
     protected function writeEvent(Recording $recording, RecordingAction $action, ?int $creatorId, ?int $previousRecordableId = null, ?array $payload = null): void
@@ -659,21 +540,6 @@ class RecordingService
                 'recordable_id' => $recording->recordable_id,
                 'payload' => $this->withDetails($payload),
             ]);
-    }
-
-    /**
-     * @param  array<string, mixed>|null  $payload
-     * @return array<string, mixed>|null
-     */
-    protected function withDetails(?array $payload): ?array
-    {
-        $details = $this->eventDetails();
-
-        if ($details === []) {
-            return $payload;
-        }
-
-        return [...$payload ?? [], ...$details];
     }
 
     /**
@@ -701,28 +567,6 @@ class RecordingService
     }
 
     /**
-     * @return array<string, int|null>
-     */
-    protected function tenantAttributesOf(Recording $recording): array
-    {
-        if (! $this->tenancy->isEnabled()) {
-            return [];
-        }
-
-        return [
-            $this->tenancy->column() => $recording->tenantKey(),
-        ];
-    }
-
-    /**
-     * @return positive-int
-     */
-    protected function attempts(): int
-    {
-        return Recordings::transactionAttempts();
-    }
-
-    /**
      * @param  Closure(): void  $change
      */
     protected function changeSafely(Recording $recording, Closure $change): void
@@ -743,22 +587,6 @@ class RecordingService
             $this->reload($recording, $savedAttributes);
 
             throw $exception;
-        }
-    }
-
-    /**
-     * @param  array<string, mixed>  $savedAttributes
-     */
-    protected function reload(Recording $recording, array $savedAttributes): void
-    {
-        try {
-            $this->refetch($recording);
-        } catch (Throwable $exception) {
-            $recording->setRawAttributes($savedAttributes, true);
-            $recording->unsetRelation('recordable');
-            $recording->unsetRelation('parent');
-
-            Exceptions::report($exception);
         }
     }
 
@@ -879,17 +707,6 @@ class RecordingService
         return ! $recording->hasParent();
     }
 
-    protected function parentIdOf(int $recordingId): ?int
-    {
-        $parentId = $this->recordings()
-            ->withInactive()
-            ->whereKey($recordingId)
-            ->sharedLock()
-            ->value('parent_id');
-
-        return is_int($parentId) ? $parentId : null;
-    }
-
     protected function reparent(Recording $recording, ?Recording $parent, ?int $creatorId): void
     {
         $previousParentId = $recording->parent_id;
@@ -914,26 +731,6 @@ class RecordingService
         $recording->setRelation('parent', $parent);
     }
 
-    protected function moveSubtreeToRoot(Recording $recording, ?int $previousRootId): void
-    {
-        if ($recording->root_id === $previousRootId) {
-            return;
-        }
-
-        $descendantKeys = array_values(array_diff($this->subtreeKeys($recording), [$recording->getKey()]));
-
-        if ($descendantKeys === []) {
-            return;
-        }
-
-        $this->recordings()
-            ->withInactive()
-            ->whereKey($descendantKeys)
-            ->update([
-                'root_id' => $recording->rootKey(),
-            ]);
-    }
-
     /**
      * @return list<int>
      */
@@ -955,50 +752,6 @@ class RecordingService
         }
 
         return $keys;
-    }
-
-    /**
-     * @param  EloquentCollection<int, Recording>  $recordings
-     * @return list<int>
-     */
-    protected function keysOf(EloquentCollection $recordings): array
-    {
-        return array_values($recordings->map(fn (Recording $recording): int => $recording->getKey())
-            ->all());
-    }
-
-    /**
-     * @param  list<Recording>  $recordings
-     */
-    protected function ensureSameParent(Recording $first, array $recordings): void
-    {
-        foreach ($recordings as $recording) {
-            if ($recording->parent_id !== $first->parent_id || $recording->recordable_type !== $first->recordable_type) {
-                throw new LogicException('Only recordings of one type under one parent can be placed together.');
-            }
-        }
-    }
-
-    /**
-     * @param  list<Recording>  $recordings
-     */
-    protected function ensureAllSaved(array $recordings): void
-    {
-        foreach ($recordings as $recording) {
-            $this->ensureSaved($recording);
-        }
-    }
-
-    /**
-     * @param  list<Recording>  $recordings
-     */
-    protected function lockAllActive(Recording $first, array $recordings): void
-    {
-        foreach ($recordings as $recording) {
-            $this->lockActive($recording);
-            $this->ensureInCurrentTenant($recording);
-            $this->tenancy->ensureSameTenant($recording->tenantKey(), $first->tenantKey(), sprintf('Recording [%s] belongs to another tenant than the current one.', $recording->identifier()));
-        }
     }
 
     /**
@@ -1059,68 +812,6 @@ class RecordingService
         ]);
     }
 
-    protected function refreshStatus(Recording $root): void
-    {
-        $fresh = $this->recordings()
-            ->withInactive()
-            ->whereKey($root->getKey())
-            ->firstOrFail();
-
-        $columns = array_filter([
-            'status',
-            'archived_root_id',
-            'archived_at',
-            'discarded_at',
-            $root->getUpdatedAtColumn(),
-        ]);
-
-        $root->setRawAttributes(array_replace($root->getAttributes(), Arr::only($fresh->getAttributes(), $columns)));
-        $root->syncOriginalAttributes($columns);
-    }
-
-    protected function lockGroupRoot(Recording $recording, RecordingStatus $expectedStatus): void
-    {
-        $this->lockAndRefresh($recording);
-
-        if ($recording->status !== $expectedStatus) {
-            throw new LogicException(match (true) {
-                $expectedStatus === RecordingStatus::Discarded => 'Only discarded recordings can be recovered.',
-                $recording->isDiscarded() => 'Discarded recordings must be recovered first.',
-                default => 'Only archived recordings can be restored or discarded.',
-            });
-        }
-
-        if (! $recording->isArchivedOnItsOwn()) {
-            throw new LogicException('This recording was archived along with another one. Restore or discard that one instead.');
-        }
-    }
-
-    /**
-     * A recording can't come back further than the item it belongs to. It
-     * is only restored under an active parent, and is only recovered
-     * under a parent that hasn't been deleted forever itself.
-     */
-    protected function ensureParentAllows(Recording $recording, RecordingStatus $status): void
-    {
-        if (! $recording->hasParent()) {
-            return;
-        }
-
-        $parent = $this->recordings()
-            ->withInactive()
-            ->whereKey($recording->parent_id)
-            ->sharedLock()
-            ->firstOrFail();
-
-        if ($parent->isDiscarded()) {
-            throw new LogicException('Recover the item this one belongs to first.');
-        }
-
-        if ($status === RecordingStatus::Active && $parent->isArchived()) {
-            throw new LogicException('Restore the item this one belongs to first.');
-        }
-    }
-
     /**
      * @return list<int>
      */
@@ -1162,15 +853,6 @@ class RecordingService
     }
 
     /**
-     * @param  EloquentCollection<int, Recording>  $recordings
-     * @return EloquentCollection<int, Recording>
-     */
-    protected function archivedOnTheirOwn(EloquentCollection $recordings): EloquentCollection
-    {
-        return $recordings->filter(fn (Recording $recording): bool => $recording->isArchived() && $recording->isArchivedOnItsOwn());
-    }
-
-    /**
      * @param  list<int>  $roots
      * @return list<int>
      */
@@ -1200,6 +882,324 @@ class RecordingService
         $nestedRoots = $discarded?->payload['nested_groups'] ?? [];
 
         return is_array($nestedRoots) ? array_values(array_filter($nestedRoots, is_int(...))) : [];
+    }
+
+    private function creatorContextKey(): string
+    {
+        return 'recording.creator_id';
+    }
+
+    private function restoreCreator(mixed $previousCreatorId): void
+    {
+        if ($previousCreatorId === null) {
+            Context::forget($this->creatorContextKey());
+
+            return;
+        }
+
+        Context::add($this->creatorContextKey(), $previousCreatorId);
+    }
+
+    private function systemContextKey(): string
+    {
+        return 'recording.system';
+    }
+
+    private function restoreSystem(mixed $previouslySystem): void
+    {
+        if ($previouslySystem === true) {
+            return;
+        }
+
+        Context::forgetHidden($this->systemContextKey());
+    }
+
+    private function isRecordingAsSystem(): bool
+    {
+        return Context::getHidden($this->systemContextKey()) === true;
+    }
+
+    private function eventDetailsContextKey(): string
+    {
+        return 'recording.event_details';
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function eventDetails(): array
+    {
+        $details = Context::getHidden($this->eventDetailsContextKey());
+
+        return is_array($details) ? $details : [];
+    }
+
+    private function restoreEventDetails(mixed $previousDetails): void
+    {
+        if ($previousDetails === null) {
+            Context::forgetHidden($this->eventDetailsContextKey());
+
+            return;
+        }
+
+        Context::addHidden($this->eventDetailsContextKey(), $previousDetails);
+    }
+
+    private function ensureNew(Model $content): void
+    {
+        if ($content->exists) {
+            throw new LogicException('Only new content can be recorded. Revise an existing recording instead.');
+        }
+    }
+
+    private function ensureParentSaved(?Recording $parent): void
+    {
+        if ($parent instanceof Recording) {
+            $this->ensureSaved($parent);
+        }
+    }
+
+    private function ensureCreatorOptional(): void
+    {
+        if (Recordings::requiresCreator() && ! $this->isRecordingAsSystem()) {
+            throw new LogicException('Nobody is set to record this change. Sign someone in, or use recordAs() in jobs and commands.');
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $unsavedAttributes
+     */
+    private function restoreUnsaved(Model $content, array $unsavedAttributes): void
+    {
+        $content->exists = false;
+        $content->wasRecentlyCreated = false;
+
+        $content->setRawAttributes([], true);
+        $content->setRawAttributes($unsavedAttributes);
+    }
+
+    private function refreshFrom(Recording $recording, Recording $fresh): void
+    {
+        $recording->setRawAttributes(array_replace($recording->getAttributes(), $fresh->getAttributes()), true);
+    }
+
+    /**
+     * The tenant lock keeps top-level positions apart. With tenancy off there
+     * is no tenant row, so the oldest top-level recording is locked instead,
+     * and the highest position is read only once that lock is held.
+     */
+    private function lockTopLevel(): void
+    {
+        if ($this->tenancy->isEnabled()) {
+            return;
+        }
+
+        $this->recordings()
+            ->withInactive()
+            ->whereNull('parent_id')
+            ->orderBy('id')
+            ->limit(1)
+            ->lockForUpdate()
+            ->value('id');
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $payload
+     * @return array<string, mixed>|null
+     */
+    private function withDetails(?array $payload): ?array
+    {
+        $details = $this->eventDetails();
+
+        if ($details === []) {
+            return $payload;
+        }
+
+        return [...$payload ?? [], ...$details];
+    }
+
+    /**
+     * @return array<string, int|null>
+     */
+    private function tenantAttributesOf(Recording $recording): array
+    {
+        if (! $this->tenancy->isEnabled()) {
+            return [];
+        }
+
+        return [
+            $this->tenancy->column() => $recording->tenantKey(),
+        ];
+    }
+
+    /**
+     * @return positive-int
+     */
+    private function attempts(): int
+    {
+        return Recordings::transactionAttempts();
+    }
+
+    /**
+     * @param  array<string, mixed>  $savedAttributes
+     */
+    private function reload(Recording $recording, array $savedAttributes): void
+    {
+        try {
+            $this->refetch($recording);
+        } catch (Throwable $exception) {
+            $recording->setRawAttributes($savedAttributes, true);
+            $recording->unsetRelation('recordable');
+            $recording->unsetRelation('parent');
+
+            Exceptions::report($exception);
+        }
+    }
+
+    private function parentIdOf(int $recordingId): ?int
+    {
+        $parentId = $this->recordings()
+            ->withInactive()
+            ->whereKey($recordingId)
+            ->sharedLock()
+            ->value('parent_id');
+
+        return is_int($parentId) ? $parentId : null;
+    }
+
+    private function moveSubtreeToRoot(Recording $recording, ?int $previousRootId): void
+    {
+        if ($recording->root_id === $previousRootId) {
+            return;
+        }
+
+        $descendantKeys = array_values(array_diff($this->subtreeKeys($recording), [$recording->getKey()]));
+
+        if ($descendantKeys === []) {
+            return;
+        }
+
+        $this->recordings()
+            ->withInactive()
+            ->whereKey($descendantKeys)
+            ->update([
+                'root_id' => $recording->rootKey(),
+            ]);
+    }
+
+    /**
+     * @param  EloquentCollection<int, Recording>  $recordings
+     * @return list<int>
+     */
+    private function keysOf(EloquentCollection $recordings): array
+    {
+        return array_values($recordings->map(fn (Recording $recording): int => $recording->getKey())
+            ->all());
+    }
+
+    /**
+     * @param  list<Recording>  $recordings
+     */
+    private function ensureSameParent(Recording $first, array $recordings): void
+    {
+        foreach ($recordings as $recording) {
+            if ($recording->parent_id !== $first->parent_id || $recording->recordable_type !== $first->recordable_type) {
+                throw new LogicException('Only recordings of one type under one parent can be placed together.');
+            }
+        }
+    }
+
+    /**
+     * @param  list<Recording>  $recordings
+     */
+    private function ensureAllSaved(array $recordings): void
+    {
+        foreach ($recordings as $recording) {
+            $this->ensureSaved($recording);
+        }
+    }
+
+    /**
+     * @param  list<Recording>  $recordings
+     */
+    private function lockAllActive(Recording $first, array $recordings): void
+    {
+        foreach ($recordings as $recording) {
+            $this->lockActive($recording);
+            $this->ensureInCurrentTenant($recording);
+            $this->tenancy->ensureSameTenant($recording->tenantKey(), $first->tenantKey(), sprintf('Recording [%s] belongs to another tenant than the current one.', $recording->identifier()));
+        }
+    }
+
+    private function refreshStatus(Recording $root): void
+    {
+        $fresh = $this->recordings()
+            ->withInactive()
+            ->whereKey($root->getKey())
+            ->firstOrFail();
+
+        $columns = array_filter([
+            'status',
+            'archived_root_id',
+            'archived_at',
+            'discarded_at',
+            $root->getUpdatedAtColumn(),
+        ]);
+
+        $root->setRawAttributes(array_replace($root->getAttributes(), Arr::only($fresh->getAttributes(), $columns)));
+        $root->syncOriginalAttributes($columns);
+    }
+
+    private function lockGroupRoot(Recording $recording, RecordingStatus $expectedStatus): void
+    {
+        $this->lockAndRefresh($recording);
+
+        if ($recording->status !== $expectedStatus) {
+            throw new LogicException(match (true) {
+                $expectedStatus === RecordingStatus::Discarded => 'Only discarded recordings can be recovered.',
+                $recording->isDiscarded() => 'Discarded recordings must be recovered first.',
+                default => 'Only archived recordings can be restored or discarded.',
+            });
+        }
+
+        if (! $recording->isArchivedOnItsOwn()) {
+            throw new LogicException('This recording was archived along with another one. Restore or discard that one instead.');
+        }
+    }
+
+    /**
+     * A recording can't come back further than the item it belongs to. It
+     * is only restored under an active parent, and is only recovered
+     * under a parent that hasn't been deleted forever itself.
+     */
+    private function ensureParentAllows(Recording $recording, RecordingStatus $status): void
+    {
+        if (! $recording->hasParent()) {
+            return;
+        }
+
+        $parent = $this->recordings()
+            ->withInactive()
+            ->whereKey($recording->parent_id)
+            ->sharedLock()
+            ->firstOrFail();
+
+        if ($parent->isDiscarded()) {
+            throw new LogicException('Recover the item this one belongs to first.');
+        }
+
+        if ($status === RecordingStatus::Active && $parent->isArchived()) {
+            throw new LogicException('Restore the item this one belongs to first.');
+        }
+    }
+
+    /**
+     * @param  EloquentCollection<int, Recording>  $recordings
+     * @return EloquentCollection<int, Recording>
+     */
+    private function archivedOnTheirOwn(EloquentCollection $recordings): EloquentCollection
+    {
+        return $recordings->filter(fn (Recording $recording): bool => $recording->isArchived() && $recording->isArchivedOnItsOwn());
     }
 
     private function ensureInSameTenant(?Recording $parent, ?int $tenantKey): void

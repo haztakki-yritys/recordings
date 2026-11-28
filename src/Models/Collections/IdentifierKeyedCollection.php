@@ -32,7 +32,7 @@ class IdentifierKeyedCollection extends Collection
     /**
      * @return TModel|null
      */
-    protected function carrying(mixed $identifier): ?Model
+    private function carrying(mixed $identifier): ?Model
     {
         if (! is_int($identifier) && ! is_string($identifier)) {
             return null;

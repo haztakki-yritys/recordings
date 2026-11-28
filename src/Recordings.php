@@ -18,7 +18,7 @@ class Recordings
      */
     public static function recordingModel(): string
     {
-        return static::modelFor('recording', Recording::class);
+        return self::modelFor('recording', Recording::class);
     }
 
     /**
@@ -26,7 +26,7 @@ class Recordings
      */
     public static function recordingEventModel(): string
     {
-        return static::modelFor('recording_event', RecordingEvent::class);
+        return self::modelFor('recording_event', RecordingEvent::class);
     }
 
     /**
@@ -61,12 +61,12 @@ class Recordings
 
     public static function recordingsTable(): string
     {
-        return static::tableFor('recordings');
+        return self::tableFor('recordings');
     }
 
     public static function recordingEventsTable(): string
     {
-        return static::tableFor('recording_events');
+        return self::tableFor('recording_events');
     }
 
     public static function recordingsColumn(string $column): string
@@ -107,7 +107,7 @@ class Recordings
         return is_numeric($attempts) ? max(1, (int) $attempts) : 3;
     }
 
-    protected static function tableFor(string $key): string
+    private static function tableFor(string $key): string
     {
         $table = Config::get("haztakki-recordings.tables.{$key}");
 
@@ -120,7 +120,7 @@ class Recordings
      * @param  class-string<TModel>  $default
      * @return class-string<TModel>
      */
-    protected static function modelFor(string $key, string $default): string
+    private static function modelFor(string $key, string $default): string
     {
         $model = Config::get("haztakki-recordings.models.{$key}") ?? $default;
 

@@ -141,13 +141,6 @@ class Tenancy
         }
     }
 
-    protected function newTenant(): Model
-    {
-        $model = $this->modelClass() ?? throw new LogicException('Tenancy is off, so there is no tenant model.');
-
-        return new $model;
-    }
-
     protected function resolver(): ResolvesCurrentTenant
     {
         $resolver = Config::get('haztakki-recordings.tenant.resolver');
@@ -157,5 +150,12 @@ class Tenancy
         }
 
         return App::make($resolver);
+    }
+
+    private function newTenant(): Model
+    {
+        $model = $this->modelClass() ?? throw new LogicException('Tenancy is off, so there is no tenant model.');
+
+        return new $model;
     }
 }

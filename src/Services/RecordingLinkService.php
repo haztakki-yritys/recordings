@@ -143,15 +143,6 @@ class RecordingLinkService
     }
 
     /**
-     * @param  array<int, object>  $rows
-     * @return list<int>
-     */
-    protected function toKeysIn(RecordingLink $link, array $rows): array
-    {
-        return array_values(array_unique(array_map(fn (object $row): int => (int) $row->{$link->toColumn}, $rows)));
-    }
-
-    /**
      * @param  list<int>  $toKeys
      * @return SupportCollection<int, Recording>
      */
@@ -163,34 +154,6 @@ class RecordingLinkService
             ->with('recordable')
             ->get()
             ->keyBy(fn (Recording $recording): int => $recording->getKey());
-    }
-
-    /**
-     * @param  list<int>  $fromKeys
-     * @param  array<int, object>  $rows
-     * @param  SupportCollection<int, Recording>  $linked
-     * @return array<int, Collection<int, Recording>>
-     */
-    protected function groupByFrom(RecordingLink $link, array $fromKeys, array $rows, SupportCollection $linked): array
-    {
-        $grouped = array_fill_keys($fromKeys, []);
-
-        foreach ($rows as $row) {
-            $recording = $linked->get((int) $row->{$link->toColumn});
-
-            if ($recording instanceof Recording) {
-                $grouped[(int) $row->{$link->fromColumn}][] = $recording;
-            }
-        }
-
-        return array_map(fn (array $recordings): Collection => new Collection($recordings), $grouped);
-    }
-
-    protected function ensureFromType(RecordingLink $link, Recording $from): void
-    {
-        if (! $from->isA($link->from)) {
-            throw new LogicException(sprintf('Recording [%s] holds a [%s], so it cannot use a link from [%s].', $from->identifier(), $from->recordable_type, $link->from));
-        }
     }
 
     /**
@@ -240,21 +203,6 @@ class RecordingLinkService
     }
 
     /**
-     * @param  iterable<Recording>  $recordings
-     * @return list<int>
-     */
-    protected function keysOf(iterable $recordings): array
-    {
-        $keys = [];
-
-        foreach ($recordings as $recording) {
-            $keys[] = $recording->getKey();
-        }
-
-        return array_values(array_unique($keys));
-    }
-
-    /**
      * @return array<string, mixed>
      */
     protected function timestampsFor(RecordingLink $link): array
@@ -269,6 +217,58 @@ class RecordingLinkService
             'created_at' => $now,
             'updated_at' => $now,
         ];
+    }
+
+    /**
+     * @param  array<int, object>  $rows
+     * @return list<int>
+     */
+    private function toKeysIn(RecordingLink $link, array $rows): array
+    {
+        return array_values(array_unique(array_map(fn (object $row): int => (int) $row->{$link->toColumn}, $rows)));
+    }
+
+    /**
+     * @param  list<int>  $fromKeys
+     * @param  array<int, object>  $rows
+     * @param  SupportCollection<int, Recording>  $linked
+     * @return array<int, Collection<int, Recording>>
+     */
+    private function groupByFrom(RecordingLink $link, array $fromKeys, array $rows, SupportCollection $linked): array
+    {
+        $grouped = array_fill_keys($fromKeys, []);
+
+        foreach ($rows as $row) {
+            $recording = $linked->get((int) $row->{$link->toColumn});
+
+            if ($recording instanceof Recording) {
+                $grouped[(int) $row->{$link->fromColumn}][] = $recording;
+            }
+        }
+
+        return array_map(fn (array $recordings): Collection => new Collection($recordings), $grouped);
+    }
+
+    private function ensureFromType(RecordingLink $link, Recording $from): void
+    {
+        if (! $from->isA($link->from)) {
+            throw new LogicException(sprintf('Recording [%s] holds a [%s], so it cannot use a link from [%s].', $from->identifier(), $from->recordable_type, $link->from));
+        }
+    }
+
+    /**
+     * @param  iterable<Recording>  $recordings
+     * @return list<int>
+     */
+    private function keysOf(iterable $recordings): array
+    {
+        $keys = [];
+
+        foreach ($recordings as $recording) {
+            $keys[] = $recording->getKey();
+        }
+
+        return array_values(array_unique($keys));
     }
 
     /**

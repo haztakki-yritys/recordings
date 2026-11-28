@@ -58,12 +58,12 @@ class RecordingsServiceProvider extends ServiceProvider
         ], 'haztakki-recordings-translations');
     }
 
-    protected function configuredClass(string $key): string
+    private function configuredClass(string $key): string
     {
         return (string) Config::get("haztakki-recordings.{$key}");
     }
 
-    protected function packagePath(string $path): string
+    private function packagePath(string $path): string
     {
         return dirname(__DIR__).'/'.$path;
     }

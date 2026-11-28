@@ -193,13 +193,6 @@ class RecycleBinService
         }
     }
 
-    protected function activeParents(QueryBuilder $parents): QueryBuilder
-    {
-        return $parents->from(Recordings::recordingsTable(), 'parents')
-            ->whereColumn('parents.id', Recordings::recordingsColumn('parent_id'))
-            ->where('parents.status', RecordingStatus::Active->value);
-    }
-
     /**
      * @param  list<int|string>  $identifiers
      * @param  'restore'|'forceDelete'  $ability
@@ -224,83 +217,6 @@ class RecycleBinService
         }
 
         return $changed;
-    }
-
-    /**
-     * Skips an item that cannot change, such as one restored by someone else
-     * a moment ago or one whose purge failed, rather than failing the whole
-     * batch.
-     *
-     * @param  Closure(Recording): void  $change
-     */
-    protected function changeSafely(Model $user, Recording $recording, Closure $change): bool
-    {
-        try {
-            $this->recordingService->recordAs($user, function () use ($change, $recording): void {
-                $change($recording);
-            });
-        } catch (Throwable $exception) {
-            Exceptions::report($exception);
-
-            return false;
-        }
-
-        Event::dispatch(new RecycleBinChanged($recording));
-
-        return true;
-    }
-
-    /**
-     * @param  Closure(?Model): int  $callback
-     */
-    protected function forEachTenant(Closure $callback): int
-    {
-        $tenantModel = $this->tenancy->modelClass();
-
-        if ($tenantModel === null) {
-            return $callback(null);
-        }
-
-        $count = 0;
-
-        foreach ($tenantModel::query()->lazyById() as $tenant) {
-            $count += $this->tenancy->runAs($tenant->getKey(), fn (): int => $callback($tenant));
-        }
-
-        return $count;
-    }
-
-    /**
-     * @param  Builder<Recording>  $roots
-     * @param  Closure(Recording): mixed  $change
-     */
-    protected function countSafely(Builder $roots, bool $dryRun, Closure $change): int
-    {
-        $count = 0;
-
-        foreach ($roots->lazyById() as $root) {
-            if ($dryRun || $this->runSafely($root, $change)) {
-                $count++;
-            }
-        }
-
-        return $count;
-    }
-
-    /**
-     * @param  Closure(Recording): mixed  $change
-     */
-    protected function runSafely(Recording $root, Closure $change): bool
-    {
-        try {
-            $change($root);
-        } catch (Throwable $exception) {
-            Exceptions::report($exception);
-
-            return false;
-        }
-
-        return true;
     }
 
     /**
@@ -342,7 +258,91 @@ class RecycleBinService
         return App::make(DecidesRecycleBinRetention::class);
     }
 
-    protected function tenantOf(Recording $recording): ?Model
+    private function activeParents(QueryBuilder $parents): QueryBuilder
+    {
+        return $parents->from(Recordings::recordingsTable(), 'parents')
+            ->whereColumn('parents.id', Recordings::recordingsColumn('parent_id'))
+            ->where('parents.status', RecordingStatus::Active->value);
+    }
+
+    /**
+     * Skips an item that cannot change, such as one restored by someone else
+     * a moment ago or one whose purge failed, rather than failing the whole
+     * batch.
+     *
+     * @param  Closure(Recording): void  $change
+     */
+    private function changeSafely(Model $user, Recording $recording, Closure $change): bool
+    {
+        try {
+            $this->recordingService->recordAs($user, function () use ($change, $recording): void {
+                $change($recording);
+            });
+        } catch (Throwable $exception) {
+            Exceptions::report($exception);
+
+            return false;
+        }
+
+        Event::dispatch(new RecycleBinChanged($recording));
+
+        return true;
+    }
+
+    /**
+     * @param  Closure(?Model): int  $callback
+     */
+    private function forEachTenant(Closure $callback): int
+    {
+        $tenantModel = $this->tenancy->modelClass();
+
+        if ($tenantModel === null) {
+            return $callback(null);
+        }
+
+        $count = 0;
+
+        foreach ($tenantModel::query()->lazyById() as $tenant) {
+            $count += $this->tenancy->runAs($tenant->getKey(), fn (): int => $callback($tenant));
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  Builder<Recording>  $roots
+     * @param  Closure(Recording): mixed  $change
+     */
+    private function countSafely(Builder $roots, bool $dryRun, Closure $change): int
+    {
+        $count = 0;
+
+        foreach ($roots->lazyById() as $root) {
+            if ($dryRun || $this->runSafely($root, $change)) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * @param  Closure(Recording): mixed  $change
+     */
+    private function runSafely(Recording $root, Closure $change): bool
+    {
+        try {
+            $change($root);
+        } catch (Throwable $exception) {
+            Exceptions::report($exception);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function tenantOf(Recording $recording): ?Model
     {
         if (! $this->tenancy->isEnabled()) {
             return null;

@@ -29,7 +29,7 @@ class RecordingRules
         return Rule::exists(Recordings::recordingsTable(), 'id')
             ->where('recordable_type', (new $type)->getMorphClass())
             ->where('status', RecordingStatus::Active->value)
-            ->where(fn (Builder $query): Builder => static::inCurrentTenant($query, Recordings::recordingsTable()));
+            ->where(fn (Builder $query): Builder => self::inCurrentTenant($query, Recordings::recordingsTable()));
     }
 
     /**
@@ -41,7 +41,7 @@ class RecordingRules
 
         return Rule::unique($content->getTable(), $column)
             ->ignore($ignore?->recordable_id, $content->getKeyName())
-            ->where(fn (Builder $query): Builder => $query->whereExists(fn (Builder $recordings): Builder => static::inCurrentTenant($recordings
+            ->where(fn (Builder $query): Builder => $query->whereExists(fn (Builder $recordings): Builder => self::inCurrentTenant($recordings
                 ->selectRaw('1')
                 ->from(Recordings::recordingsTable())
                 ->whereColumn(Recordings::recordingsColumn('recordable_id'), $content->qualifyColumn($content->getKeyName()))
@@ -49,7 +49,7 @@ class RecordingRules
                 ->where(Recordings::recordingsColumn('status'), RecordingStatus::Active->value), Recordings::recordingsTable())));
     }
 
-    protected static function inCurrentTenant(Builder $query, string $table): Builder
+    private static function inCurrentTenant(Builder $query, string $table): Builder
     {
         $tenancy = App::make(Tenancy::class);
 

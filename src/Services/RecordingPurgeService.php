@@ -77,15 +77,6 @@ class RecordingPurgeService
     }
 
     /**
-     * @return Builder<Recording>
-     */
-    protected function recordings(): Builder
-    {
-        return Recordings::recordings()
-            ->withoutGlobalScopes();
-    }
-
-    /**
      * Read before the events that list them are deleted.
      *
      * @param  list<int>  $recordingIds
@@ -110,31 +101,6 @@ class RecordingPurgeService
         }
 
         return array_map(fn (array $ids): array => array_values(array_unique($ids)), $versions);
-    }
-
-    /**
-     * @param  list<int>  $recordingIds
-     * @return array<int, list<int>>
-     */
-    protected function eventVersionsOf(array $recordingIds): array
-    {
-        $versions = [];
-
-        $events = Recordings::recordingEvents()
-            ->withoutTenant()
-            ->whereIn('recording_id', $recordingIds)
-            ->toBase()
-            ->get(['recording_id', 'recordable_id', 'previous_recordable_id']);
-
-        foreach ($events as $event) {
-            foreach ([$event->recordable_id, $event->previous_recordable_id] as $versionId) {
-                if (is_numeric($versionId)) {
-                    $versions[(int) $event->recording_id][] = (int) $versionId;
-                }
-            }
-        }
-
-        return $versions;
     }
 
     /**
@@ -171,25 +137,6 @@ class RecordingPurgeService
             ->all();
 
         return array_values(array_filter($versions, fn (Model $version): bool => $version instanceof PurgesPhysicalStorage));
-    }
-
-    protected function classFor(string $type): string
-    {
-        return Relation::getMorphedModel($type) ?? $type;
-    }
-
-    /**
-     * @return Builder<Model>
-     */
-    protected function contentQuery(string $class): Builder
-    {
-        $model = new $class;
-
-        if (! $model instanceof Model) {
-            throw new LogicException(sprintf('[%s] is not a content model.', $class));
-        }
-
-        return $model->newQueryWithoutScopes();
     }
 
     /**
@@ -254,6 +201,59 @@ class RecordingPurgeService
         foreach ($versions as $version) {
             $version->purgePhysicalStorage();
         }
+    }
+
+    /**
+     * @return Builder<Recording>
+     */
+    private function recordings(): Builder
+    {
+        return Recordings::recordings()
+            ->withoutGlobalScopes();
+    }
+
+    /**
+     * @param  list<int>  $recordingIds
+     * @return array<int, list<int>>
+     */
+    private function eventVersionsOf(array $recordingIds): array
+    {
+        $versions = [];
+
+        $events = Recordings::recordingEvents()
+            ->withoutTenant()
+            ->whereIn('recording_id', $recordingIds)
+            ->toBase()
+            ->get(['recording_id', 'recordable_id', 'previous_recordable_id']);
+
+        foreach ($events as $event) {
+            foreach ([$event->recordable_id, $event->previous_recordable_id] as $versionId) {
+                if (is_numeric($versionId)) {
+                    $versions[(int) $event->recording_id][] = (int) $versionId;
+                }
+            }
+        }
+
+        return $versions;
+    }
+
+    private function classFor(string $type): string
+    {
+        return Relation::getMorphedModel($type) ?? $type;
+    }
+
+    /**
+     * @return Builder<Model>
+     */
+    private function contentQuery(string $class): Builder
+    {
+        $model = new $class;
+
+        if (! $model instanceof Model) {
+            throw new LogicException(sprintf('[%s] is not a content model.', $class));
+        }
+
+        return $model->newQueryWithoutScopes();
     }
 
     private function ensureDiscarded(Recording $root): void

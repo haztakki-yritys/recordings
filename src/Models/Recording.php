@@ -326,7 +326,7 @@ class Recording extends Model
             ->where($this->qualifyColumn('status'), RecordingStatus::Discarded);
     }
 
-    protected function latestArchiverKey(): mixed
+    private function latestArchiverKey(): mixed
     {
         return $this->events()
             ->withoutTenant()
@@ -338,7 +338,7 @@ class Recording extends Model
     /**
      * @return list<string>
      */
-    protected function guardedChanges(): array
+    private function guardedChanges(): array
     {
         return array_values(array_diff(array_keys($this->getDirty()), [
             'position',
