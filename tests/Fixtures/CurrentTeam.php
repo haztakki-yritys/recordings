@@ -1,0 +1,17 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Recordings\Tests\Fixtures;
+
+use Haztakki\Recordings\Contracts\ResolvesCurrentTenant;
+
+class CurrentTeam implements ResolvesCurrentTenant
+{
+    public static ?int $teamKey = null;
+
+    public function currentTenantKey(): ?int
+    {
+        return static::$teamKey;
+    }
+}

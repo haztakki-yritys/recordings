@@ -1,0 +1,4 @@
+/vendor
+/.phpunit.cache
+/tests/database.sqlite
+composer.lock
