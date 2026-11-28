@@ -5,11 +5,13 @@ declare(strict_types=1);
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Rules\RecordingRules;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 beforeEach(function (): void {
@@ -116,3 +118,24 @@ test('an unknown identifier is refused', function (): void {
     recordNote()->identifier();
 })
     ->throws(LogicException::class, 'must be id, uuid or sqid');
+
+test('the exists rule takes the configured identifier, and nothing else', function (string $identifier, string $other): void {
+    Config::set('haztakki-recordings.identifier', $identifier);
+
+    $recording = recordNote();
+
+    $passes = fn (mixed $value): bool => Validator::make(
+        ['note' => $value],
+        ['note' => [RecordingRules::exists(Note::class)]],
+    )->passes();
+
+    expect($passes($recording->identifier()))->toBeTrue()
+        ->and($passes((string) $recording->getAttribute($other)))->toBeFalse()
+        ->and($passes('nonsense'))->toBeFalse()
+        ->and($passes(['not', 'a', 'value']))->toBeFalse();
+})
+    ->with([
+        'uuid' => ['uuid', 'id'],
+        'sqid' => ['sqid', 'uuid'],
+        'id' => ['id', 'uuid'],
+    ]);

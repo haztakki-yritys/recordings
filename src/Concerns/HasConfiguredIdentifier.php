@@ -47,7 +47,7 @@ trait HasConfiguredIdentifier
         $keys = match (static::identifierName()) {
             'sqid' => array_map(fn (mixed $sqid): ?int => is_string($sqid) ? static::keyFromSqid($sqid) : null, $identifiers),
             'uuid' => static::keysFromUuids($identifiers),
-            default => array_map(fn (mixed $key): ?int => is_numeric($key) ? (int) $key : null, $identifiers),
+            default => array_map(fn (mixed $key): ?int => static::isValidIdentifier('id', $key) ? (int) $key : null, $identifiers),
         };
 
         return array_values(array_filter($keys, is_int(...)));
@@ -82,6 +82,26 @@ trait HasConfiguredIdentifier
         return static::identifierName();
     }
 
+    /**
+     * A value that can't be the identifier finds nothing. Postgres would
+     * otherwise fail on a uuid column given "88", or a key given a uuid.
+     *
+     * @param  Builder<static>  $query
+     * @param  mixed  $value
+     * @param  string|null  $field
+     * @return Builder<static>
+     */
+    public function resolveRouteBindingQuery($query, $value, $field = null): Builder
+    {
+        $field ??= $this->getRouteKeyName();
+
+        if (! static::isValidIdentifier($field, $value)) {
+            return $query->whereKey([]);
+        }
+
+        return $field === 'sqid' ? $query->whereSqid($value) : parent::resolveRouteBindingQuery($query, $value, $field);
+    }
+
     public function getQueueableId(): mixed
     {
         return $this->identifier();
@@ -97,7 +117,7 @@ trait HasConfiguredIdentifier
         $identifiers = is_array($ids) ? $ids : [$ids];
 
         if (static::identifierName() === 'uuid') {
-            return $query->whereIn($this->qualifyColumn('uuid'), $identifiers);
+            return $query->whereIn($this->qualifyColumn('uuid'), static::validUuids($identifiers));
         }
 
         return $query->whereKey(static::keysFromIdentifiers($identifiers));
@@ -118,7 +138,7 @@ trait HasConfiguredIdentifier
      */
     protected static function keysFromUuids(array $uuids): array
     {
-        $uuids = array_values(array_filter($uuids, is_string(...)));
+        $uuids = static::validUuids($uuids);
 
         if ($uuids === []) {
             return [];
@@ -131,6 +151,28 @@ trait HasConfiguredIdentifier
             ->whereIn($model->qualifyColumn('uuid'), $uuids)
             ->pluck($model->getKeyName())
             ->all()));
+    }
+
+    /**
+     * @param  array<mixed>  $values
+     * @return list<string>
+     */
+    protected static function validUuids(array $values): array
+    {
+        return array_values(array_filter($values, fn (mixed $value): bool => static::isValidIdentifier('uuid', $value)));
+    }
+
+    /**
+     * Sqids are checked when they are decoded, so only keys and
+     * uuids need checking before they reach the database.
+     */
+    protected static function isValidIdentifier(string $field, mixed $value): bool
+    {
+        return match ($field) {
+            'uuid' => is_string($value) && Str::isUuid($value),
+            'id' => is_int($value) || (is_string($value) && ctype_digit($value) && strlen($value) <= 18),
+            default => true,
+        };
     }
 
     /**

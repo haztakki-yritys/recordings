@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\App;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Exists;
 use Illuminate\Validation\Rules\Unique;
 
 /**
@@ -22,14 +21,14 @@ use Illuminate\Validation\Rules\Unique;
 class RecordingRules
 {
     /**
+     * Takes the configured identifier, so the value can be an id,
+     * uuid or sqid, whichever the app shows.
+     *
      * @param  class-string<Model>  $type
      */
-    public static function exists(string $type): Exists
+    public static function exists(string $type): ExistingRecording
     {
-        return Rule::exists(Recordings::recordingsTable(), 'id')
-            ->where('recordable_type', (new $type)->getMorphClass())
-            ->where('status', RecordingStatus::Active->value)
-            ->where(fn (Builder $query): Builder => self::inCurrentTenant($query, Recordings::recordingsTable()));
+        return new ExistingRecording($type);
     }
 
     /**

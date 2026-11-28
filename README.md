@@ -293,6 +293,8 @@ Gate::allows('restore', $recording); // PostPolicy::restore()
 'title' => [RecordingRules::unique(Post::class, 'title', ignore: $recording)],
 ```
 
+`exists()` takes the configured identifier, so the input can be an id, uuid or sqid, whichever your app shows. A value that can't be an identifier fails validation.
+
 ### Events
 
 `RecycleBinChanged` is dispatched after each Recycle Bin change, and `RecordingsPurging` just before rows are purged.
