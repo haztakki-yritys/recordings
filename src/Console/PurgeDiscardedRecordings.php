@@ -18,6 +18,10 @@ class PurgeDiscardedRecordings extends Command
     {
         $dryRun = (bool) $this->option('dry-run');
 
+        if ($recycleBinService->missesRegisteredTypes()) {
+            $this->warn(Lang::get('haztakki-recordings::commands.purge.no_types'));
+        }
+
         $discarded = $recycleBinService->discardExpiredArchived($dryRun);
 
         $purged = $recycleBinService->purgeExpired($dryRun);

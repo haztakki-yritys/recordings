@@ -28,8 +28,8 @@ return function (): void {
     });
 
     Schema::create('note_tag', function (Blueprint $table): void {
-        $table->foreignId('note_id')->constrained(Recordings::recordingsTable())->cascadeOnDelete();
-        $table->foreignId('tag_id')->constrained(Recordings::recordingsTable())->cascadeOnDelete();
+        $table->foreignId('note_id')->constrained(Recordings::recordingsTable())->restrictOnDelete();
+        $table->foreignId('tag_id')->constrained(Recordings::recordingsTable())->restrictOnDelete();
         $table->string('role')->default('label');
 
         $table->primary([

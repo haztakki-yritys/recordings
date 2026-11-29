@@ -44,3 +44,20 @@ test('nested event details add to the outer ones and each set ends with its call
         ->and($payloads[2])->not->toHaveKey('batch')
         ->and($payloads[3])->not->toHaveKey('source');
 });
+
+test('event details never replace what the package records', function (): void {
+    $recording = recordNote();
+
+    recordingService()->withEventDetails([
+        'status' => 'imported',
+        'source' => 'import',
+    ], fn () => recordingService()->archive($recording));
+
+    expect($recording->events()->latest('id')->first()->payload)->toMatchArray([
+        'status' => [
+            'from' => 'active',
+            'to' => 'archived',
+        ],
+        'source' => 'import',
+    ]);
+});

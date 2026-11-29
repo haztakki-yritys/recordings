@@ -6,6 +6,7 @@ use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Services\RecordingLinkService;
+use Haztakki\Recordings\Services\RecordingPurgeService;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Illuminate\Support\Facades\App;
@@ -197,4 +198,40 @@ test('links cannot change while the recording has unsaved changes', function ():
         ->toThrow(LogicException::class, 'unsaved changes')
         ->and($note->position)->toBe(5)
         ->and(tagNamesOf($note))->toBe([]);
+});
+
+test('syncing leaves links to archived recordings for when they are restored', function (): void {
+    $note = recordNote();
+    $kept = recordTag('Urgent');
+    $archived = recordTag('Later');
+
+    linkService()->sync('note.tags', $note, [$kept->getKey(), $archived->getKey()]);
+
+    recordingService()->archive($archived);
+
+    linkService()->sync('note.tags', freshRecording($note), linkService()->linked('note.tags', $note)->pluck('id')->all());
+
+    recordingService()->restore(freshRecording($archived));
+
+    expect(tagNamesOf($note))->toBe(['Later', 'Urgent']);
+});
+
+test('purging removes the links on both sides of the purged recordings', function (): void {
+    $note = recordNote();
+    $other = recordNote('Other');
+    $purgedTag = recordTag('Gone');
+    $keptTag = recordTag('Kept');
+
+    linkService()->sync('note.tags', $note, [$purgedTag->getKey(), $keptTag->getKey()]);
+    linkService()->sync('note.tags', $other, [$keptTag->getKey()]);
+
+    foreach ([$purgedTag, $other] as $recording) {
+        recordingService()->archive($recording);
+        recordingService()->discard($recording);
+
+        App::make(RecordingPurgeService::class)->purge(freshRecording($recording));
+    }
+
+    expect(tagNamesOf($note))->toBe(['Kept'])
+        ->and(DB::table('note_tag')->count())->toBe(1);
 });

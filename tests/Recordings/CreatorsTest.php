@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
 use Haztakki\Recordings\Tests\Fixtures\RecordsNoteInJob;
+use Illuminate\Database\Eloquent\Model;
 
 beforeEach(function (): void {
     RecordsNoteInJob::$creatorKey = null;
@@ -82,3 +83,17 @@ test('recordAsSystem inside recordAs credits nobody, then hands back', function 
     expect($bySystem->creator_id)->toBeNull()
         ->and($byPerson->creator_id)->toBe($person->getKey());
 });
+
+test('a person without an integer key is refused as the creator', function (): void {
+    $person = new class extends Model
+    {
+        public $incrementing = false;
+
+        protected $keyType = 'string';
+    };
+
+    $person->setAttribute('id', 'b5d0c3e4');
+
+    recordingService()->recordAs($person, fn (): Recording => recordNote());
+})
+    ->throws(LogicException::class, 'integer keys');

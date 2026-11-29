@@ -162,6 +162,22 @@ test('archived items are deleted forever by the app once their retention has pas
         ->and(latestHistoryEntryOf($archived)->creator_id)->toBeNull();
 });
 
+test('the purge command warns when archived items wait but no types are registered', function (): void {
+    archivedNote();
+
+    App::forgetInstance(RecycleBinService::class);
+
+    $this->artisan('recordings:purge')
+        ->expectsOutputToContain('No Recycle Bin types are registered');
+});
+
+test('the purge command gives no warning once types are registered', function (): void {
+    archivedNote();
+
+    $this->artisan('recordings:purge')
+        ->doesntExpectOutputToContain('No Recycle Bin types are registered');
+});
+
 test('archived items stay until someone acts when archived retention is unset', function (): void {
     $archived = archivedNote();
 

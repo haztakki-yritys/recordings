@@ -20,7 +20,7 @@ php artisan vendor:publish --tag="haztakki-recordings-migrations"
 php artisan migrate
 ```
 
-Set the table names and tenancy in the config before you migrate.
+Set the table names and tenancy in the config before you migrate. Your users, tenants and recordable models need integer keys.
 
 ## Usage
 
@@ -133,7 +133,7 @@ $recordings->restore($recording);
 
 ### Recycle Bin
 
-The Recycle Bin lists each archived item once. Anything archived along with it comes back when it's restored.
+The Recycle Bin lists each archived item once. Anything archived along with it comes back when it's restored. Register types in a service provider's `boot` method, so the purge command sees them too.
 
 ```php
 $recycleBin->register(Post::class, 'Post');
@@ -200,7 +200,7 @@ class Upload extends Model implements Versioned, PurgesPhysicalStorage
 
 ### Links
 
-Links belong to the recording, so they survive every new version.
+Links belong to the recording, so they survive every new version. Links to archived recordings are kept for when they're restored, and purging removes them. Define links in a service provider's `boot` method too.
 
 ```php
 $links->define('post.tags', new RecordingLink(
@@ -280,6 +280,8 @@ $tenancy->runAs($team->getKey(), fn () => ...);
 ### Authorisation
 
 You don't need a policy for recordings. Each check is passed to the policy of the model the recording holds.
+
+`RecordingService` doesn't check permissions, so authorise before you call it. The Recycle Bin checks them itself.
 
 ```php
 Gate::allows('restore', $recording); // PostPolicy::restore()

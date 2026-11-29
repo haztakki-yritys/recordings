@@ -99,6 +99,9 @@ class RecordingLinkService
     }
 
     /**
+     * Only links that linked() lists can be removed. Links to archived
+     * recordings stay as they are, so they come back on restore.
+     *
      * @param  list<int>  $toKeys
      */
     public function sync(string $name, Recording $from, array $toKeys): void
@@ -108,14 +111,14 @@ class RecordingLinkService
 
         $this->recordingService->ensureSaved($from);
         $this->ensureFromType($link, $from);
-        $this->ensureLinkable($link, $from, $toKeys);
 
         DB::transaction(function () use ($name, $link, $from, $toKeys): void {
             $this->recordingService->lockTenantOf($from);
             $this->recordingService->lockActive($from);
+            $this->ensureLinkable($link, $from, $toKeys);
 
             $existing = $this->linkedKeysOf($link, $from);
-            $removed = array_values(array_diff($existing, $toKeys));
+            $removed = array_values(array_diff($this->listedAmong($link, $existing), $toKeys));
             $added = array_values(array_diff($toKeys, $existing));
 
             $this->unlink($link, $from, $removed);
@@ -123,6 +126,26 @@ class RecordingLinkService
 
             $this->recordingService->recordLinkChanges($from, $name, $added, $removed);
         }, Recordings::transactionAttempts());
+    }
+
+    /**
+     * Removes the purged recordings from every defined link, on either side,
+     * before their rows go.
+     *
+     * @param  list<int>  $recordingIds
+     */
+    public function forget(array $recordingIds): void
+    {
+        if ($recordingIds === []) {
+            return;
+        }
+
+        foreach ($this->links as $link) {
+            $this->rowsOf($link)
+                ->where(fn (QueryBuilder $query): QueryBuilder => $query->whereIn($link->fromColumn, $recordingIds)
+                    ->orWhereIn($link->toColumn, $recordingIds))
+                ->delete();
+        }
     }
 
     /**
@@ -168,6 +191,26 @@ class RecordingLinkService
             ->all();
 
         return array_values(array_map(intval(...), $keys));
+    }
+
+    /**
+     * @param  list<int>  $keys
+     * @return list<int>
+     */
+    protected function listedAmong(RecordingLink $link, array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+
+        $listed = Recordings::recordings()
+            ->withoutTenant()
+            ->ofType($link->to)
+            ->whereKey($keys)
+            ->pluck('id')
+            ->all();
+
+        return array_values(array_map(intval(...), $listed));
     }
 
     /**

@@ -442,6 +442,10 @@ class RecordingService
             return $creatorId;
         }
 
+        if ($creatorId !== null) {
+            throw new LogicException('Only users with integer keys can be credited with changes.');
+        }
+
         $this->ensureCreatorOptional();
 
         return null;
@@ -1004,6 +1008,9 @@ class RecordingService
     }
 
     /**
+     * The package's own keys win, so a detail can never replace
+     * what the event records, such as its status change.
+     *
      * @param  array<string, mixed>|null  $payload
      * @return array<string, mixed>|null
      */
@@ -1015,7 +1022,7 @@ class RecordingService
             return $payload;
         }
 
-        return [...$payload ?? [], ...$details];
+        return [...$details, ...$payload ?? []];
     }
 
     /**

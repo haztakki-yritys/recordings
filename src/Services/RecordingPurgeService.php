@@ -17,7 +17,10 @@ use LogicException;
 
 class RecordingPurgeService
 {
-    public function __construct(protected RecordingService $recordingService) {}
+    public function __construct(
+        protected RecordingService $recordingService,
+        protected RecordingLinkService $recordingLinkService,
+    ) {}
 
     public function purge(Recording $root): void
     {
@@ -45,6 +48,7 @@ class RecordingPurgeService
 
         Event::dispatch(new RecordingsPurging($recordingIds));
 
+        $this->recordingLinkService->forget($recordingIds);
         $this->detachGroupRoots($recordingIds);
         $this->deleteEvents($recordingIds);
         $this->deleteRecordingsLeafFirst($levels);

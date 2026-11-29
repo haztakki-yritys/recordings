@@ -56,6 +56,18 @@ class RecycleBinService
     }
 
     /**
+     * True when items are archived but no types are registered, usually
+     * because they're registered somewhere the console never boots.
+     */
+    public function missesRegisteredTypes(): bool
+    {
+        return $this->types === [] && Recordings::recordings()
+            ->withoutTenant()
+            ->onlyArchived()
+            ->exists();
+    }
+
+    /**
      * Items archived on their own, not along with an archived parent, which
      * come back only with that parent.
      *
