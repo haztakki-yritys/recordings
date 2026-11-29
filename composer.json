@@ -1,6 +1,6 @@
 {
     "name": "haztakki-yritys/recordings",
-    "description": "Recordings for Laravel: identity, versioned history, trees, archive, the Recycle Bin and purge for any content.",
+    "description": "Recordings gives your Eloquent models a complete history. Every edit becomes a new version, attributed to the user who made it, and nothing is lost until it leaves the Recycle Bin.",
     "type": "library",
     "license": "MIT",
     "require": {
