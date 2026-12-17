@@ -3,46 +3,26 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
+use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Services\RecordingLinkService;
-use Haztakki\Recordings\Services\RecordingPurgeService;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
     signIn();
 
-    linkService()->define('note.tags', new RecordingLink(
-        from: Note::class,
-        to: Tag::class,
-        table: 'note_tag',
-        fromColumn: 'note_id',
-        toColumn: 'tag_id',
-        where: ['role' => 'label'],
-    ));
+    defineNoteTagsLink();
 });
-
-function linkService(): RecordingLinkService
-{
-    return App::make(RecordingLinkService::class);
-}
-
-function recordTag(string $name): Recording
-{
-    return recordingService()->record(new Tag([
-        'name' => $name,
-    ]));
-}
 
 /**
  * @return list<string>
  */
 function tagNamesOf(Recording $note): array
 {
-    return linkService()->linked('note.tags', $note)
+    return linkService()
+        ->linked('note.tags', $note)
         ->get()
         ->map(fn (Recording $tag): string => $tag->recordableAs(Tag::class)->name)
         ->sort()
@@ -50,7 +30,7 @@ function tagNamesOf(Recording $note): array
         ->all();
 }
 
-test('syncing links adds and removes pivot rows', function (): void {
+it('adds and removes pivot rows when syncing links', function (): void {
     $note = recordNote();
     $urgent = recordTag('Urgent');
     $later = recordTag('Later');
@@ -61,7 +41,7 @@ test('syncing links adds and removes pivot rows', function (): void {
     expect(tagNamesOf($note))->toBe(['Later']);
 });
 
-test('links survive a new version on either side', function (): void {
+it('keeps links through a new version on either side', function (): void {
     $note = recordNote();
     $tag = recordTag('Urgent');
 
@@ -78,7 +58,7 @@ test('links survive a new version on either side', function (): void {
     expect(tagNamesOf($note))->toBe(['Very urgent']);
 });
 
-test('each change to links is written to history by name', function (): void {
+it('writes each change to links to history by name', function (): void {
     $note = recordNote();
     $tag = recordTag('Urgent');
 
@@ -94,7 +74,7 @@ test('each change to links is written to history by name', function (): void {
         ]);
 });
 
-test('syncing the same links again writes no history', function (): void {
+it('writes no history when the same links are synced again', function (): void {
     $note = recordNote();
     $tag = recordTag('Urgent');
 
@@ -104,19 +84,19 @@ test('syncing the same links again writes no history', function (): void {
     expect(actionsInHistoryOf($note))->toBe([RecordingAction::Created, RecordingAction::LinksChanged]);
 });
 
-test('only recordings of the declared type can be linked', function (): void {
+it('links only recordings of the declared type', function (): void {
     $note = recordNote();
 
     linkService()->sync('note.tags', $note, [recordNote('Not a tag')->getKey()]);
 })
     ->throws(LogicException::class, 'can be linked');
 
-test('a link is only used from its declared type', function (): void {
+it('uses a link only from its declared type', function (): void {
     linkService()->sync('note.tags', recordTag('Urgent'), []);
 })
     ->throws(LogicException::class, 'cannot use a link');
 
-test('links can be loaded for many recordings at once and counted', function (): void {
+it('loads and counts links for many recordings at once', function (): void {
     $first = recordNote('First');
     $second = recordNote('Second');
     $tag = recordTag('Urgent');
@@ -125,7 +105,8 @@ test('links can be loaded for many recordings at once and counted', function ():
 
     $linked = linkService()->linkedToEach('note.tags', [$first, $second]);
 
-    $counts = linkService()->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+    $counts = linkService()
+        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
         ->orderBy('id')
         ->pluck('tags_count')
         ->all();
@@ -135,7 +116,7 @@ test('links can be loaded for many recordings at once and counted', function ():
         ->and($counts)->toEqual([1, 0]);
 });
 
-test('fixed values keep two links over one table apart', function (): void {
+it('keeps two links over one table apart by their fixed values', function (): void {
     linkService()->define('note.blockers', new RecordingLink(
         from: Note::class,
         to: Tag::class,
@@ -154,12 +135,12 @@ test('fixed values keep two links over one table apart', function (): void {
         ->and(DB::table('note_tag')->value('role'))->toBe('blocker');
 });
 
-test('an unknown link name is refused', function (): void {
+it('refuses an unknown link name', function (): void {
     linkService()->linked('note.nothing', recordNote());
 })
     ->throws(LogicException::class, 'No recording link named [note.nothing] is defined.');
 
-test('links cannot change on an archived recording', function (): void {
+it('refuses to change links on an archived recording', function (): void {
     $note = recordNote();
     $tag = recordTag('Urgent');
 
@@ -170,7 +151,7 @@ test('links cannot change on an archived recording', function (): void {
         ->and(DB::table('note_tag')->count())->toBe(0);
 });
 
-test('link counts only include the recordings the link lists', function (): void {
+it('counts only the recordings a link lists', function (): void {
     $note = recordNote();
     $kept = recordTag('Urgent');
     $archived = recordTag('Later');
@@ -179,14 +160,15 @@ test('link counts only include the recordings the link lists', function (): void
 
     recordingService()->archive($archived);
 
-    $count = linkService()->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+    $count = linkService()
+        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
         ->value('tags_count');
 
     expect((int) $count)->toBe(count(tagNamesOf($note)))
         ->and((int) $count)->toBe(1);
 });
 
-test('links cannot change while the recording has unsaved changes', function (): void {
+it('refuses to change links while the recording has unsaved changes', function (): void {
     $note = recordNote();
     $urgent = recordTag('Urgent');
 
@@ -200,7 +182,7 @@ test('links cannot change while the recording has unsaved changes', function ():
         ->and(tagNamesOf($note))->toBe([]);
 });
 
-test('syncing leaves links to archived recordings for when they are restored', function (): void {
+it('leaves links to archived recordings in place for when they are restored', function (): void {
     $note = recordNote();
     $kept = recordTag('Urgent');
     $archived = recordTag('Later');
@@ -209,14 +191,19 @@ test('syncing leaves links to archived recordings for when they are restored', f
 
     recordingService()->archive($archived);
 
-    linkService()->sync('note.tags', freshRecording($note), linkService()->linked('note.tags', $note)->pluck('id')->all());
+    $linkedKeys = linkService()
+        ->linked('note.tags', $note)
+        ->pluck('id')
+        ->all();
+
+    linkService()->sync('note.tags', freshRecording($note), $linkedKeys);
 
     recordingService()->restore(freshRecording($archived));
 
     expect(tagNamesOf($note))->toBe(['Later', 'Urgent']);
 });
 
-test('purging removes the links on both sides of the purged recordings', function (): void {
+it('removes the links on both sides of purged recordings', function (): void {
     $note = recordNote();
     $other = recordNote('Other');
     $purgedTag = recordTag('Gone');
@@ -226,10 +213,9 @@ test('purging removes the links on both sides of the purged recordings', functio
     linkService()->sync('note.tags', $other, [$keptTag->getKey()]);
 
     foreach ([$purgedTag, $other] as $recording) {
-        recordingService()->archive($recording);
-        recordingService()->discard($recording);
+        archiveOrDiscard($recording, RecordingStatus::Discarded);
 
-        App::make(RecordingPurgeService::class)->purge(freshRecording($recording));
+        purge($recording);
     }
 
     expect(tagNamesOf($note))->toBe(['Kept'])

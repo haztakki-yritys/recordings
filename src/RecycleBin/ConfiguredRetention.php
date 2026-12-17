@@ -8,10 +8,6 @@ use Haztakki\Recordings\Contracts\DecidesRecycleBinRetention;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Config;
 
-/**
- * Reads retention from config for every tenant alike. Bind your own class to
- * read it from settings or let each tenant choose.
- */
 class ConfiguredRetention implements DecidesRecycleBinRetention
 {
     public function archivedRetentionInDays(?Model $tenant): ?int

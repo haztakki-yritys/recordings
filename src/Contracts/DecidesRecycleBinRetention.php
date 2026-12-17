@@ -8,15 +8,9 @@ use Illuminate\Database\Eloquent\Model;
 
 interface DecidesRecycleBinRetention
 {
-    /**
-     * Days an archived item waits before it is deleted forever, or null to
-     * keep it until someone restores or deletes it.
-     */
+    // Null keeps an archived item until someone restores or deletes it.
     public function archivedRetentionInDays(?Model $tenant): ?int;
 
-    /**
-     * Days an item deleted forever waits before the purge removes it, where
-     * zero removes it at once.
-     */
+    // Zero lets the purge remove an item as soon as it is deleted forever.
     public function discardedRetentionInDays(?Model $tenant): int;
 }

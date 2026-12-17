@@ -16,7 +16,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -31,14 +30,19 @@ class RecordingService
     /**
      * @template TResult
      *
-     * @param  Closure(): TResult  $callback
-     * @return TResult
+     * @param  (Closure(): TResult)|null  $callback
+     * @return ($callback is null ? null : TResult)
      */
-    public function recordAs(Model $creator, Closure $callback): mixed
+    public function recordAs(Model $creator, ?Closure $callback = null): mixed
     {
         $previousCreatorId = Context::get($this->creatorContextKey());
 
         Context::add($this->creatorContextKey(), $creator->getKey());
+
+        // Without a callback, the creator holds for the rest of the request or job.
+        if ($callback === null) {
+            return null;
+        }
 
         try {
             return $callback();
@@ -48,9 +52,6 @@ class RecordingService
     }
 
     /**
-     * Records the changes made inside the callback with no creator, for work
-     * the app does on its own, such as emptying the Recycle Bin.
-     *
      * @template TResult
      *
      * @param  Closure(): TResult  $callback
@@ -73,9 +74,6 @@ class RecordingService
     }
 
     /**
-     * Adds the given details to the payload of every history event written
-     * inside the callback, such as what made the change.
-     *
      * @template TResult
      *
      * @param  array<string, mixed>  $details
@@ -156,16 +154,14 @@ class RecordingService
 
     public function rollBackTo(Recording $recording, RecordingEvent $event): void
     {
-        if ($event->recording_id !== $recording->getKey()) {
-            throw new LogicException('That history entry belongs to another recording.');
-        }
+        $this->ensureEventBelongsTo($recording, $event);
 
         $creatorId = $this->creatorId();
 
         $this->changeSafely($recording, function () use ($recording, $event, $creatorId): void {
             $this->lockActive($recording);
 
-            if ($event->recordable_id === $recording->recordable_id) {
+            if ($recording->isAtVersionOf($event)) {
                 return;
             }
 
@@ -175,6 +171,7 @@ class RecordingService
                 ->findOrFail($event->recordable_id);
 
             $this->pointAt($recording, $version, RecordingAction::RolledBack, $creatorId);
+
             $this->copyExcludedColumns($current, $version);
         });
     }
@@ -193,7 +190,9 @@ class RecordingService
             }
 
             $this->ensureInSameTenant($parent, $recording->tenantKey());
+
             $this->lockActiveParent($parent);
+
             $this->ensureNotOwnAncestor($recording, $parent);
 
             $this->reparent($recording, $parent, $creatorId);
@@ -216,6 +215,7 @@ class RecordingService
 
         $this->changeSafely($first, function () use ($recordings, $first, $position): void {
             $this->lockAllActive($first, $recordings);
+
             $this->ensureSameParent($first, $recordings);
 
             $siblings = $this->lockSiblingsOf($first, $recordings);
@@ -226,10 +226,6 @@ class RecordingService
         });
     }
 
-    /**
-     * Holds until the current transaction ends, and every change in this
-     * service takes the same lock first.
-     */
     public function lockTenantOf(Recording $recording): void
     {
         $this->ensureInCurrentTenant($recording);
@@ -243,9 +239,6 @@ class RecordingService
     }
 
     /**
-     * Marks a recording of the given type as recently active without a new
-     * version or event.
-     *
      * @param  class-string<Model>  $type
      */
     public function touch(?int $recordingId, string $type): void
@@ -268,9 +261,6 @@ class RecordingService
     }
 
     /**
-     * Links change in place without a new version, so each change is written
-     * to history with the recordings that were linked and unlinked.
-     *
      * @param  list<int>  $added
      * @param  list<int>  $removed
      */
@@ -316,6 +306,7 @@ class RecordingService
 
         $this->changeSafely($recording, function () use ($recording, $creatorId): void {
             $this->lockGroupRoot($recording, RecordingStatus::Archived);
+
             $this->ensureParentAllows($recording, RecordingStatus::Active);
 
             $this->changeStatus($this->groupKeys($recording), [
@@ -355,6 +346,7 @@ class RecordingService
 
         $this->changeSafely($recording, function () use ($recording, $creatorId): void {
             $this->lockGroupRoot($recording, RecordingStatus::Discarded);
+
             $this->ensureParentAllows($recording, RecordingStatus::Archived);
 
             $nestedGroupRoots = $this->groupsDiscardedWith($recording);
@@ -370,27 +362,13 @@ class RecordingService
         });
     }
 
-    /**
-     * Refreshes the recording from its locked row and refuses it unless it
-     * is active.
-     */
     public function lockActive(Recording $recording): void
     {
         $this->lockAndRefresh($recording);
 
-        if ($recording->isArchived()) {
-            throw new LogicException('Archived recordings cannot change. Restore them first.');
-        }
-
-        if ($recording->isDiscarded()) {
-            throw new LogicException('Discarded recordings cannot change. Recover them first.');
-        }
+        $this->ensureActive($recording);
     }
 
-    /**
-     * Locks the recording's row until the current transaction ends and
-     * refreshes the recording from it, whatever its status.
-     */
     public function lockAndRefresh(Recording $recording): void
     {
         $locked = $this->recordings()
@@ -409,10 +387,6 @@ class RecordingService
         }
     }
 
-    /**
-     * Reloads the recording and its loaded content and parent, keeping any
-     * extra columns it was selected with.
-     */
     public function refetch(Recording $recording): void
     {
         $fresh = $this->recordings()
@@ -436,28 +410,15 @@ class RecordingService
 
     protected function creatorId(): ?int
     {
-        $creatorId = Context::get($this->creatorContextKey()) ?? $this->signedInCreatorId();
+        $creatorId = Context::get($this->creatorContextKey());
 
-        if (is_int($creatorId)) {
-            return $creatorId;
+        $this->ensureIntegerCreatorKey($creatorId);
+
+        if ($creatorId === null) {
+            $this->ensureCreatorOptional();
         }
 
-        if ($creatorId !== null) {
-            throw new LogicException('Only users with integer keys can be credited with changes.');
-        }
-
-        $this->ensureCreatorOptional();
-
-        return null;
-    }
-
-    /**
-     * Work the app does on its own is never put down to whoever happens to
-     * be signed in.
-     */
-    protected function signedInCreatorId(): mixed
-    {
-        return $this->isRecordingAsSystem() ? null : Auth::id();
+        return $creatorId;
     }
 
     /**
@@ -466,13 +427,15 @@ class RecordingService
     protected function recordInTransaction(Model&Versioned $content, ?Recording $parent, ?int $creatorId, ?int $tenantKey, array $unsavedAttributes): Recording
     {
         $this->restoreUnsaved($content, $unsavedAttributes);
+
         $this->ensureInSameTenant($parent, $tenantKey);
+
         $this->lockActiveParent($parent);
 
         $content->save();
 
         $recording = $this->recordings()
-            ->create([
+            ->forceCreate([
                 'parent_id' => $parent?->getKey(),
                 'root_id' => $this->rootIdUnder($parent),
                 'recordable_type' => $content->getMorphClass(),
@@ -497,9 +460,7 @@ class RecordingService
 
         $this->lockAndRefresh($parent);
 
-        if (! $parent->isActive()) {
-            throw new LogicException('Nothing can be added to or moved into an archived or discarded recording.');
-        }
+        $this->ensureParentActive($parent);
     }
 
     protected function rootIdUnder(?Recording $parent): ?int
@@ -536,7 +497,7 @@ class RecordingService
     protected function writeEvent(Recording $recording, RecordingAction $action, ?int $creatorId, ?int $previousRecordableId = null, ?array $payload = null): void
     {
         $recording->events()
-            ->create([
+            ->forceCreate([
                 ...$this->tenantAttributesOf($recording),
                 'creator_id' => $creatorId,
                 'action' => $action,
@@ -546,10 +507,9 @@ class RecordingService
             ]);
     }
 
+    // Recordings are found by key or through their tree here, and a tree never
+    // spans tenants, so the current tenant does not narrow these queries.
     /**
-     * Recordings are found by key or through their tree here, and a tree
-     * never spans tenants, so the current tenant does not narrow these.
-     *
      * @return Builder<Recording>
      */
     protected function recordings(): Builder
@@ -558,10 +518,9 @@ class RecordingService
             ->withoutTenant();
     }
 
+    // Top-level recordings share a null parent across tenants, so siblings
+    // are always narrowed to the tenant that each of them belongs to.
     /**
-     * Top-level recordings share a null parent across tenants, so siblings
-     * are always narrowed to the tenant they belong to.
-     *
      * @return Builder<Recording>
      */
     protected function siblingsIn(?int $tenantKey): Builder
@@ -600,9 +559,7 @@ class RecordingService
             ->lockForUpdate()
             ->firstOrFail();
 
-        if (! $current instanceof Versioned) {
-            throw new LogicException(sprintf('[%s] must implement Versioned to be recorded.', $current::class));
-        }
+        $this->ensureVersioned($current);
 
         $recording->setRelation('recordable', $current);
 
@@ -630,10 +587,9 @@ class RecordingService
         return (clone $current)->fill($attributes)->versionedChanges() !== [];
     }
 
+    // Columns kept out of versions still change in place, and each
+    // change is written to history, so nothing about it is lost.
     /**
-     * Columns kept out of versions still change in place, and each change is
-     * written to history so nothing about it is lost.
-     *
      * @param  array<string, mixed>  $attributes
      */
     protected function saveExcludedChanges(Recording $recording, Model $current, array $attributes, ?int $creatorId): void
@@ -780,10 +736,10 @@ class RecordingService
     protected function numberInOrder(EloquentCollection $recordings): void
     {
         $recordings->values()->each(function (Recording $recording, int $index): void {
-            if ($recording->position !== $index) {
-                $recording->update([
+            if (! $recording->isAtPosition($index)) {
+                $recording->forceFill([
                     'position' => $index,
-                ]);
+                ])->save();
             }
         });
     }
@@ -956,6 +912,51 @@ class RecordingService
         }
     }
 
+    private function ensureEventBelongsTo(Recording $recording, RecordingEvent $event): void
+    {
+        if (! $event->isFor($recording)) {
+            throw new LogicException('That history entry belongs to another recording.');
+        }
+    }
+
+    private function ensureActive(Recording $recording): void
+    {
+        if ($recording->isArchived()) {
+            throw new LogicException('Archived recordings cannot change. Restore them first.');
+        }
+
+        if ($recording->isDiscarded()) {
+            throw new LogicException('Discarded recordings cannot change. Recover them first.');
+        }
+    }
+
+    private function ensureParentActive(Recording $parent): void
+    {
+        if (! $parent->isActive()) {
+            throw new LogicException('Nothing can be added to or moved into an archived or discarded recording.');
+        }
+    }
+
+    /**
+     * @phpstan-assert Versioned $content
+     */
+    private function ensureVersioned(Model $content): void
+    {
+        if (! $content instanceof Versioned) {
+            throw new LogicException(sprintf('[%s] must implement Versioned to be recorded.', $content::class));
+        }
+    }
+
+    /**
+     * @phpstan-assert int|null $creatorId
+     */
+    private function ensureIntegerCreatorKey(mixed $creatorId): void
+    {
+        if ($creatorId !== null && ! is_int($creatorId)) {
+            throw new LogicException('Only users with integer keys can be credited with changes.');
+        }
+    }
+
     private function ensureParentSaved(?Recording $parent): void
     {
         if ($parent instanceof Recording) {
@@ -966,7 +967,7 @@ class RecordingService
     private function ensureCreatorOptional(): void
     {
         if (Recordings::requiresCreator() && ! $this->isRecordingAsSystem()) {
-            throw new LogicException('Nobody is set to record this change. Sign someone in, or use recordAs() in jobs and commands.');
+            throw new LogicException('Nobody is set to record this change. Name who is making it with recordAs().');
         }
     }
 
@@ -987,11 +988,9 @@ class RecordingService
         $recording->setRawAttributes(array_replace($recording->getAttributes(), $fresh->getAttributes()), true);
     }
 
-    /**
-     * The tenant lock keeps top-level positions apart. With tenancy off there
-     * is no tenant row, so the oldest top-level recording is locked instead,
-     * and the highest position is read only once that lock is held.
-     */
+    // The tenant lock keeps top-level positions apart. With tenancy off there is
+    // no tenant row, so the oldest top-level recording is locked instead, and
+    // the highest position is read only once this change holds that lock.
     private function lockTopLevel(): void
     {
         if ($this->tenancy->isEnabled()) {
@@ -1007,10 +1006,9 @@ class RecordingService
             ->value('id');
     }
 
+    // The package's own keys win, so a detail can never replace
+    // what the event records, such as its change of status.
     /**
-     * The package's own keys win, so a detail can never replace
-     * what the event records, such as its status change.
-     *
      * @param  array<string, mixed>|null  $payload
      * @return array<string, mixed>|null
      */
@@ -1076,7 +1074,7 @@ class RecordingService
 
     private function moveSubtreeToRoot(Recording $recording, ?int $previousRootId): void
     {
-        if ($recording->root_id === $previousRootId) {
+        if ($recording->isRootedAt($previousRootId)) {
             return;
         }
 
@@ -1110,7 +1108,7 @@ class RecordingService
     private function ensureSameParent(Recording $first, array $recordings): void
     {
         foreach ($recordings as $recording) {
-            if ($recording->parent_id !== $first->parent_id || $recording->recordable_type !== $first->recordable_type) {
+            if (! $recording->isSiblingOf($first)) {
                 throw new LogicException('Only recordings of one type under one parent can be placed together.');
             }
         }
@@ -1133,6 +1131,7 @@ class RecordingService
     {
         foreach ($recordings as $recording) {
             $this->lockActive($recording);
+
             $this->ensureInCurrentTenant($recording);
             $this->tenancy->ensureSameTenant($recording->tenantKey(), $first->tenantKey(), sprintf('Recording [%s] belongs to another tenant than the current one.', $recording->identifier()));
         }
@@ -1154,6 +1153,7 @@ class RecordingService
         ]);
 
         $root->setRawAttributes(array_replace($root->getAttributes(), Arr::only($fresh->getAttributes(), $columns)));
+
         $root->syncOriginalAttributes($columns);
     }
 
@@ -1161,24 +1161,31 @@ class RecordingService
     {
         $this->lockAndRefresh($recording);
 
-        if ($recording->status !== $expectedStatus) {
+        $this->ensureHasStatus($recording, $expectedStatus);
+        $this->ensureArchivedOnItsOwn($recording);
+    }
+
+    private function ensureHasStatus(Recording $recording, RecordingStatus $expectedStatus): void
+    {
+        if (! $recording->hasStatus($expectedStatus)) {
             throw new LogicException(match (true) {
                 $expectedStatus === RecordingStatus::Discarded => 'Only discarded recordings can be recovered.',
                 $recording->isDiscarded() => 'Discarded recordings must be recovered first.',
                 default => 'Only archived recordings can be restored or discarded.',
             });
         }
+    }
 
+    private function ensureArchivedOnItsOwn(Recording $recording): void
+    {
         if (! $recording->isArchivedOnItsOwn()) {
             throw new LogicException('This recording was archived along with another one. Restore or discard that one instead.');
         }
     }
 
-    /**
-     * A recording can't come back further than the item it belongs to. It
-     * is only restored under an active parent, and is only recovered
-     * under a parent that hasn't been deleted forever itself.
-     */
+    // A recording can't come back further than the item it belongs to, so it
+    // is restored only under an active parent, and recovered only under a
+    // parent that is itself still archived or active, never discarded.
     private function ensureParentAllows(Recording $recording, RecordingStatus $status): void
     {
         if (! $recording->hasParent()) {
@@ -1231,6 +1238,7 @@ class RecordingService
             }
 
             $visitedIds[] = $ancestorId;
+
             $ancestorId = $this->parentIdOf($ancestorId);
         }
     }

@@ -98,10 +98,9 @@ class RecordingLinkService
         ]);
     }
 
+    // Only links that linked() lists can be removed. Links to archived
+    // recordings stay as they are, so they come back on a restore.
     /**
-     * Only links that linked() lists can be removed. Links to archived
-     * recordings stay as they are, so they come back on restore.
-     *
      * @param  list<int>  $toKeys
      */
     public function sync(string $name, Recording $from, array $toKeys): void
@@ -115,6 +114,7 @@ class RecordingLinkService
         DB::transaction(function () use ($name, $link, $from, $toKeys): void {
             $this->recordingService->lockTenantOf($from);
             $this->recordingService->lockActive($from);
+
             $this->ensureLinkable($link, $from, $toKeys);
 
             $existing = $this->linkedKeysOf($link, $from);
@@ -122,6 +122,7 @@ class RecordingLinkService
             $added = array_values(array_diff($toKeys, $existing));
 
             $this->unlink($link, $from, $removed);
+
             $this->link($link, $from, $added);
 
             $this->recordingService->recordLinkChanges($from, $name, $added, $removed);
@@ -129,9 +130,6 @@ class RecordingLinkService
     }
 
     /**
-     * Removes the purged recordings from every defined link, on either side,
-     * before their rows go.
-     *
      * @param  list<int>  $recordingIds
      */
     public function forget(array $recordingIds): void
@@ -148,9 +146,6 @@ class RecordingLinkService
         }
     }
 
-    /**
-     * Counts only what linked() lists: active recordings of the link's type.
-     */
     protected function listedRecordings(RecordingLink $link, QueryBuilder $linked): QueryBuilder
     {
         return $linked->from(Recordings::recordingsTable(), 'linked_recordings')
@@ -314,10 +309,9 @@ class RecordingLinkService
         return array_values(array_unique($keys));
     }
 
+    // Every linked recording must exist, hold the link's type, and belong to
+    // the same tenant, so that a link never reaches into another tenant.
     /**
-     * Every linked recording must exist, hold the link's type and belong to
-     * the same tenant, so a link can never reach into another tenant.
-     *
      * @param  list<int>  $toKeys
      */
     private function ensureLinkable(RecordingLink $link, Recording $from, array $toKeys): void

@@ -3,35 +3,14 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
-use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
-use Haztakki\Recordings\Services\RecordingLinkService;
-use Haztakki\Recordings\Tests\Fixtures\Note;
-use Haztakki\Recordings\Tests\Fixtures\Tag;
-use Illuminate\Support\Facades\App;
 
 beforeEach(function (): void {
     $this->user = signIn();
 
-    $this->links = App::make(RecordingLinkService::class);
-
-    $this->links->define('note.tags', new RecordingLink(
-        from: Note::class,
-        to: Tag::class,
-        table: 'note_tag',
-        fromColumn: 'note_id',
-        toColumn: 'tag_id',
-        where: ['role' => 'label'],
-    ));
+    defineNoteTagsLink();
 });
-
-function recordTagForLinkHistory(string $name): Recording
-{
-    return recordingService()->record(new Tag([
-        'name' => $name,
-    ]));
-}
 
 /**
  * @return list<array<string, mixed>>
@@ -49,13 +28,13 @@ function linkChangesOf(Recording $recording): array
         ->all();
 }
 
-test('linking and unlinking are each written to history with who made the change', function (): void {
+it('writes linking and unlinking to history with who made each change', function (): void {
     $note = recordNote();
-    $urgent = recordTagForLinkHistory('Urgent');
-    $later = recordTagForLinkHistory('Later');
+    $urgent = recordTag('Urgent');
+    $later = recordTag('Later');
 
-    $this->links->sync('note.tags', $note, [$later->getKey(), $urgent->getKey()]);
-    $this->links->sync('note.tags', $note, [$later->getKey()]);
+    linkService()->sync('note.tags', $note, [$later->getKey(), $urgent->getKey()]);
+    linkService()->sync('note.tags', $note, [$later->getKey()]);
 
     $added = [$urgent->getKey(), $later->getKey()];
 
@@ -77,14 +56,14 @@ test('linking and unlinking are each written to history with who made the change
     ]);
 });
 
-test('history finds the recordings that were unlinked from another', function (): void {
-    $tag = recordTagForLinkHistory('Urgent');
+it('finds the recordings that were unlinked from another in history', function (): void {
+    $tag = recordTag('Urgent');
     $kept = recordNote('Kept');
     $unlinked = recordNote('Unlinked');
 
-    $this->links->sync('note.tags', $kept, [$tag->getKey()]);
-    $this->links->sync('note.tags', $unlinked, [$tag->getKey()]);
-    $this->links->sync('note.tags', $unlinked, []);
+    linkService()->sync('note.tags', $kept, [$tag->getKey()]);
+    linkService()->sync('note.tags', $unlinked, [$tag->getKey()]);
+    linkService()->sync('note.tags', $unlinked, []);
 
     $unlinkedFromTag = RecordingEvent::query()
         ->where('action', RecordingAction::LinksChanged)

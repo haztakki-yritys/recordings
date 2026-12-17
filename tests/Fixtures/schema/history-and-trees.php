@@ -8,9 +8,11 @@ use Illuminate\Support\Facades\Schema;
 return function (): void {
     Schema::create('timestamped_notes', function (Blueprint $table): void {
         $table->id();
+
         $table->string('name');
         $table->text('body')->nullable();
         $table->unsignedInteger('view_count')->default(0);
+
         $table->timestamps();
     });
 };

@@ -6,7 +6,6 @@ use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\User;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
@@ -14,10 +13,8 @@ beforeEach(function (): void {
     signIn();
 });
 
-/**
- * A creator whose row does not exist, so the history insert fails on its
- * foreign key after everything before it has run.
- */
+// A creator whose row does not exist, so the history insert fails on its
+// foreign key after everything before it has run.
 function userWhoDoesNotExist(): User
 {
     return (new User)->forceFill([
@@ -25,7 +22,7 @@ function userWhoDoesNotExist(): User
     ]);
 }
 
-test('a failed record leaves the content as it was so it can be tried again', function (): void {
+it('leaves the content as it was after a failed record, so it can be tried again', function (): void {
     $note = new Note([
         'name' => 'Plan',
     ]);
@@ -44,7 +41,7 @@ test('a failed record leaves the content as it was so it can be tried again', fu
         ->and(recordingService()->record($note)->exists)->toBeTrue();
 });
 
-test('a failed revision leaves the recording pointing at its committed version', function (): void {
+it('leaves the recording pointing at its committed version after a failed revision', function (): void {
     $recording = recordNote();
     $firstVersionKey = $recording->recordable_id;
 
@@ -60,11 +57,11 @@ test('a failed revision leaves the recording pointing at its committed version',
         ->and($versionCount)->toBe(1);
 });
 
-test('a revision refused for want of a creator changes nothing', function (): void {
+it('changes nothing when a revision is refused for want of a creator', function (): void {
     $recording = recordNote();
     $firstVersionKey = $recording->recordable_id;
 
-    Auth::logout();
+    signOut();
 
     expect(fn () => recordingService()->revise($recording, [
         'name' => 'Changed',
@@ -77,7 +74,7 @@ test('a revision refused for want of a creator changes nothing', function (): vo
         ->and($versionCount)->toBe(1);
 });
 
-test('a failed status change leaves everything as it was', function (string $change): void {
+it('leaves everything as it was after a failed status change', function (string $change): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -103,7 +100,7 @@ test('a failed status change leaves everything as it was', function (string $cha
         'discard',
     ]);
 
-test('a listed recording keeps its loaded content and parent after a failed change', function (): void {
+it('keeps the loaded content and parent of a listed recording after a failed change', function (): void {
     $parent = recordNote('Parent');
 
     recordNote('First', $parent);
@@ -127,7 +124,7 @@ test('a listed recording keeps its loaded content and parent after a failed chan
         ->and($listed->parent?->is($parent))->toBeTrue();
 });
 
-test('content stays saved when something fails after the record is committed', function (): void {
+it('keeps the content saved when something fails after the record is committed', function (): void {
     $note = new Note([
         'name' => 'Plan',
     ]);

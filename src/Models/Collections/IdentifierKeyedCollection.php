@@ -8,10 +8,6 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Laravel restores a queued collection by keying the models by their key,
- * then looking each one up by the identifier it was queued with. Lookups
- * by that identifier fall back to the model that carries it.
- *
  * @template TKey of array-key
  * @template TModel of Model
  *
@@ -19,6 +15,9 @@ use Illuminate\Database\Eloquent\Model;
  */
 class IdentifierKeyedCollection extends Collection
 {
+    // Laravel restores a queued collection by keying the models by their key,
+    // then it looks each one up by the identifier it was queued with, so a
+    // lookup by that identifier falls back to the model that carries it.
     public function offsetExists($key): bool
     {
         return parent::offsetExists($key) || $this->carrying($key) !== null;

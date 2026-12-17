@@ -11,10 +11,6 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use LogicException;
 
-/**
- * Reads the tenancy settings. Every method is safe to call when tenancy is
- * off, so callers never need to check first.
- */
 class Tenancy
 {
     protected bool $isOverridden = false;
@@ -69,9 +65,6 @@ class Tenancy
     }
 
     /**
-     * Runs the callback as the given tenant, whatever the resolver says, as
-     * the Recycle Bin does when it works through every tenant in turn.
-     *
      * @template TResult
      *
      * @param  Closure(): TResult  $callback
@@ -104,10 +97,8 @@ class Tenancy
         ));
     }
 
-    /**
-     * Holds until the current transaction ends. Every change to recordings
-     * takes this lock first, so changes in one tenant run one at a time.
-     */
+    // Every change to recordings takes this lock first and holds it until
+    // the transaction ends, so changes in one tenant run one at a time.
     public function lock(?int $tenantKey): void
     {
         if (! $this->isEnabled() || $tenantKey === null) {
@@ -121,10 +112,8 @@ class Tenancy
             ->firstOrFail();
     }
 
-    /**
-     * With a current tenant set, a change must stay inside it. With none set,
-     * as in a scheduled command, the change may reach any tenant.
-     */
+    // With a current tenant set, a change must stay inside it. With none
+    // set, as in a scheduled command, the change may reach any tenant.
     public function ensureCurrentAllows(?int $tenantKey, string $message): void
     {
         $currentKey = $this->currentKey();

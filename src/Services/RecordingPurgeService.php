@@ -49,9 +49,13 @@ class RecordingPurgeService
         Event::dispatch(new RecordingsPurging($recordingIds));
 
         $this->recordingLinkService->forget($recordingIds);
+
         $this->detachGroupRoots($recordingIds);
+
         $this->deleteEvents($recordingIds);
+
         $this->deleteRecordingsLeafFirst($levels);
+
         $this->deleteVersions($versions);
 
         return $withStoredFiles;
@@ -80,9 +84,8 @@ class RecordingPurgeService
         }
     }
 
+    // Read before the events that list them are deleted.
     /**
-     * Read before the events that list them are deleted.
-     *
      * @param  list<int>  $recordingIds
      * @return array<string, list<int>>
      */
@@ -107,10 +110,9 @@ class RecordingPurgeService
         return array_map(fn (array $ids): array => array_values(array_unique($ids)), $versions);
     }
 
+    // Loaded before the rows go, so their files can be removed once the
+    // database change has committed and can no longer be rolled back.
     /**
-     * Loaded before the rows go, so their files can be removed once the
-     * database change has committed.
-     *
      * @param  array<string, list<int>>  $versions
      * @return list<PurgesPhysicalStorage>
      */
@@ -168,10 +170,9 @@ class RecordingPurgeService
             ->delete();
     }
 
+    // InnoDB checks the parent key row by row, so the deepest level goes
+    // first, and each level is deleted only once nothing points at it.
     /**
-     * InnoDB checks the parent key row by row, so the deepest level goes
-     * first and each level is deleted only once nothing points at it.
-     *
      * @param  list<list<int>>  $levels
      */
     protected function deleteRecordingsLeafFirst(array $levels): void
@@ -267,10 +268,8 @@ class RecordingPurgeService
         }
     }
 
-    /**
-     * Checked again under the lock, so an item recovered after it was loaded
-     * is never purged.
-     */
+    // Checked again under the lock, so an item that someone
+    // recovered after it was loaded is never purged here.
     private function lockDiscarded(Recording $root): void
     {
         $this->recordingService->lockAndRefresh($root);

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Haztakki\Recordings;
 
+use Haztakki\Recordings\Contracts\Identifier;
+use Haztakki\Recordings\Identifiers\UlidIdentifier;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use LogicException;
 
@@ -79,17 +82,19 @@ class Recordings
         return static::recordingEventsTable().'.'.$column;
     }
 
-    /**
-     * @return 'id'|'uuid'|'sqid'
-     */
-    public static function identifier(): string
+    public static function identifier(): Identifier
     {
-        $identifier = Config::get('haztakki-recordings.identifier') ?? 'id';
+        $class = Config::get('haztakki-recordings.identifier') ?? UlidIdentifier::class;
 
-        return match ($identifier) {
-            'id', 'uuid', 'sqid' => $identifier,
-            default => throw new LogicException('haztakki-recordings.identifier must be id, uuid or sqid.'),
-        };
+        if (! is_string($class) || ! is_a($class, Identifier::class, true)) {
+            throw new LogicException(sprintf('haztakki-recordings.identifier must be a class that implements [%s], such as [%s].', Identifier::class, UlidIdentifier::class));
+        }
+
+        if (! App::bound($class)) {
+            App::scoped($class);
+        }
+
+        return App::make($class);
     }
 
     public static function requiresCreator(): bool

@@ -9,7 +9,6 @@ use Haztakki\Recordings\Concerns\HasConfiguredIdentifier;
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Recordings;
 use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,7 +22,6 @@ use LogicException;
  * @property int $recordable_id
  * @property array<string, mixed>|null $payload
  */
-#[Unguarded]
 class RecordingEvent extends Model
 {
     use BelongsToTenant;
@@ -44,6 +42,21 @@ class RecordingEvent extends Model
             'recordable_id' => 'integer',
             'payload' => 'array',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        self::creating(function (): void {
+            self::ensureWritingThroughService();
+        });
+
+        self::updating(function (): never {
+            throw new LogicException('History entries never change.');
+        });
+
+        self::deleting(function (): never {
+            throw new LogicException('History entries are only removed by purging their recording.');
+        });
     }
 
     public function getTable(): string
@@ -74,21 +87,9 @@ class RecordingEvent extends Model
         return $this->action->isVersion();
     }
 
-    protected static function booted(): void
+    public function isFor(Recording $recording): bool
     {
-        self::creating(function (): void {
-            if (! Recording::writesAllowed()) {
-                throw new LogicException('History entries are only written through RecordingService.');
-            }
-        });
-
-        self::updating(function (): never {
-            throw new LogicException('History entries never change.');
-        });
-
-        self::deleting(function (): never {
-            throw new LogicException('History entries are only removed by purging their recording.');
-        });
+        return $this->recording_id === $recording->getKey();
     }
 
     /**
@@ -98,5 +99,12 @@ class RecordingEvent extends Model
     protected function chronologically(Builder $query): void
     {
         $query->orderBy($this->getQualifiedKeyName());
+    }
+
+    private static function ensureWritingThroughService(): void
+    {
+        if (! Recording::writesAllowed()) {
+            throw new LogicException('History entries are only written through RecordingService.');
+        }
     }
 }

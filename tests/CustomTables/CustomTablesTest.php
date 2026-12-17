@@ -2,15 +2,9 @@
 
 declare(strict_types=1);
 
-use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Rules\RecordingRules;
-use Haztakki\Recordings\Services\RecordingLinkService;
-use Haztakki\Recordings\Services\RecycleBinService;
 use Haztakki\Recordings\Tests\Fixtures\Note;
-use Haztakki\Recordings\Tests\Fixtures\NotePolicy;
-use Haztakki\Recordings\Tests\Fixtures\Tag;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -20,42 +14,53 @@ beforeEach(function (): void {
     $this->user = signIn();
 });
 
-test('recordings and their history live in the configured tables', function (): void {
+it('keeps recordings and their history in the configured tables', function (): void {
     $recording = recordNote();
+
+    $historyCount = DB::table('content_recording_events')
+        ->where('recording_id', $recording->getKey())
+        ->count();
 
     expect(Schema::hasTable('recordings'))->toBeFalse()
         ->and(DB::table('content_recordings')->count())->toBe(1)
-        ->and(DB::table('content_recording_events')->where('recording_id', $recording->getKey())->count())->toBe(1);
+        ->and($historyCount)->toBe(1);
 });
 
-test('the Recycle Bin, purge, links and rules work with the configured tables', function (): void {
+it('runs the Recycle Bin, purge, links, and rules on the configured tables', function (): void {
     Config::set('haztakki-recordings.recycle_bin.discarded_retention_in_days', 0);
 
-    NotePolicy::$restorerKeys = [$this->user->getKey()];
+    $recycleBin = registerNotesInRecycleBin($this->user);
 
-    $recycleBin = App::make(RecycleBinService::class);
-    $recycleBin->register(Note::class, 'Note');
-
-    $links = App::make(RecordingLinkService::class);
-    $links->define('note.tags', new RecordingLink(Note::class, Tag::class, 'note_tag', 'note_id', 'tag_id'));
+    defineNoteTagsLink();
 
     $note = recordNote();
-    $tag = recordingService()->record(new Tag(['name' => 'Urgent']));
+    $tag = recordTag('Urgent');
 
-    $links->sync('note.tags', $note, [$tag->getKey()]);
+    linkService()->sync('note.tags', $note, [$tag->getKey()]);
 
-    $rulePasses = Validator::make(['note' => $note->getKey()], ['note' => [RecordingRules::exists(Note::class)]])->passes();
+    $rulePasses = Validator::make(['note' => $note->identifier()], ['note' => [RecordingRules::exists(Note::class)]])->passes();
 
-    $linkedCount = $links->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')->value('tags_count');
+    $linkedCount = linkService()
+        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+        ->value('tags_count');
 
     recordingService()->archive($note);
 
-    $listed = $recycleBin->archivedRootsVisibleTo($this->user)->pluck('content_recordings.id')->all();
+    $listed = $recycleBin
+        ->archivedRootsVisibleTo($this->user)
+        ->pluck('content_recordings.id')
+        ->all();
 
-    $recycleBin->deleteForever($this->user, [freshRecording($note)->identifier()]);
+    $recycleBin->deleteForever(allowedInRecycleBin($this->user, [freshRecording($note)->identifier()], 'forceDelete'));
 
     expect($rulePasses)->toBeTrue()
         ->and((int) $linkedCount)->toBe(1)
         ->and($listed)->toBe([$note->getKey()])
-        ->and(Recording::query()->withInactive()->whereKey($note->getKey())->exists())->toBeFalse();
+        ->and(recordingExists($note))->toBeFalse();
+});
+
+it('adds the column the configured identifier stores in the migrations', function (): void {
+    expect(Schema::hasColumn('content_recordings', 'ulid'))->toBeTrue()
+        ->and(Schema::hasColumn('content_recording_events', 'ulid'))->toBeTrue()
+        ->and(freshRecording(recordNote())->identifier())->toBeString()->toHaveLength(26);
 });

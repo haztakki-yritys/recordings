@@ -15,11 +15,6 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Passes when the value is the configured identifier of an active
- * recording of the given type, in the current tenant when tenancy
- * is on. A value that can't be an identifier simply fails.
- */
 class ExistingRecording implements ValidationRule
 {
     /**
@@ -38,6 +33,7 @@ class ExistingRecording implements ValidationRule
     {
         $keys = Recording::keysFromIdentifiers([$value]);
 
+        // A value that can't be an identifier simply fails.
         if ($keys === []) {
             return false;
         }

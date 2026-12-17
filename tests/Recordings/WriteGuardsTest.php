@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Tests\Fixtures\Note;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Date;
@@ -14,7 +16,7 @@ beforeEach(function (): void {
     $this->user = signIn();
 });
 
-test('two recordings cannot point at the same content row', function (): void {
+it('refuses to let two recordings point at the same content row', function (): void {
     $recording = recordNote();
 
     Recording::allowWrites(fn (): Recording => Recording::query()
@@ -27,7 +29,7 @@ test('two recordings cannot point at the same content row', function (): void {
 })
     ->throws(UniqueConstraintViolationException::class);
 
-test('content rows are only created through the service', function (): void {
+it('creates content rows only through the service', function (): void {
     Note::query()
         ->create([
             'name' => 'Orphan',
@@ -35,7 +37,7 @@ test('content rows are only created through the service', function (): void {
 })
     ->throws(LogicException::class, 'rows only change through RecordingService');
 
-test('excluded columns and keys of content rows only change through the service', function (string $column, int $value): void {
+it('changes excluded columns and keys of content rows only through the service', function (string $column, int $value): void {
     recordNote()
         ->recordableAs(Note::class)
         ->update([
@@ -48,7 +50,7 @@ test('excluded columns and keys of content rows only change through the service'
     ])
     ->throws(LogicException::class, 'rows only change through RecordingService');
 
-test('a recording only changes through the service apart from its position', function (string $column): void {
+it('changes a recording only through the service, apart from its position', function (string $column): void {
     $recording = recordNote();
     $other = recordNote('Other');
 
@@ -81,7 +83,7 @@ test('a recording only changes through the service apart from its position', fun
     ])
     ->throws(LogicException::class, 'only changes through RecordingService, apart from its position');
 
-test('history entries cannot be changed or deleted', function (string $change): void {
+it('refuses to change or delete history entries', function (string $change): void {
     $created = latestHistoryEntryOf(recordNote());
 
     match ($change) {
@@ -97,7 +99,7 @@ test('history entries cannot be changed or deleted', function (string $change): 
     ])
     ->throws(LogicException::class, 'History entries');
 
-test("a recording with history cannot be removed behind the purge's back", function (): void {
+it("refuses to remove a recording with history behind the purge's back", function (): void {
     $recording = recordNote();
 
     expect(fn () => DB::transaction(fn () => Recording::query()
@@ -106,7 +108,7 @@ test("a recording with history cannot be removed behind the purge's back", funct
         ->and(freshRecording($recording)->exists)->toBeTrue();
 });
 
-test('a recording with unsaved changes is refused', function (string $change): void {
+it('refuses a recording with unsaved changes', function (string $change): void {
     $recording = recordNote();
 
     $recording->position = 9;
@@ -126,7 +128,7 @@ test('a recording with unsaved changes is refused', function (string $change): v
     ])
     ->throws(LogicException::class, 'unsaved changes first');
 
-test('a parent with unsaved changes is refused', function (string $change): void {
+it('refuses a parent with unsaved changes', function (string $change): void {
     $parent = recordNote('Parent');
 
     $parent->position = 3;
@@ -141,3 +143,22 @@ test('a parent with unsaved changes is refused', function (string $change): void
         'move',
     ])
     ->throws(LogicException::class, 'unsaved changes first');
+
+it("writes the package's own rows when mass assignment is guarded", function (): void {
+    Model::reguard();
+
+    $note = (new Note)->forceFill([
+        'name' => 'Plan',
+    ]);
+
+    $recording = recordingService()->record($note);
+    $first = recordingService()->record((new Note)->forceFill(['name' => 'First']), $recording);
+    $second = recordingService()->record((new Note)->forceFill(['name' => 'Second']), $recording);
+
+    recordingService()->place([$second], position: 0);
+    recordingService()->archive($recording);
+
+    expect(freshRecording($first)->position)->toBe(1)
+        ->and(statusOf($recording))->toBe(RecordingStatus::Archived)
+        ->and(actionsInHistoryOf($recording))->toBe([RecordingAction::Created, RecordingAction::Archived]);
+});

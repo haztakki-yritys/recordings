@@ -20,7 +20,7 @@ php artisan vendor:publish --tag="haztakki-recordings-migrations"
 php artisan migrate
 ```
 
-Set the table names and tenancy in the config before you migrate. Your users, tenants and recordable models need integer keys.
+Set the table names, the identifier, and tenancy in the configuration before you migrate. Your users, tenants, and recordable models need integer keys.
 
 ## Usage
 
@@ -38,7 +38,7 @@ class Post extends Model implements Versioned
 }
 ```
 
-Recordable models only change through `RecordingService`, so saving or deleting one directly throws a `LogicException`.
+Recordable models only change through `RecordingService`, so saving or deleting one directly throws a `LogicException`. The package writes its own rows whether or not mass assignment is guarded.
 
 ```php
 $post->recording;
@@ -78,7 +78,9 @@ $recordings->rollBackTo($recording, $event);
 ### History
 
 ```php
-$recording->events()->chronologically()->get();
+$recording->events()
+    ->chronologically()
+    ->get();
 
 $event->action;    // RecordingAction::Updated
 $event->creator;   // the user who made the change
@@ -87,7 +89,20 @@ $event->payload;   // what changed
 
 ### Who made the change
 
-Changes are credited to the signed-in user. In jobs and commands, say who is acting, or credit nobody.
+Say who is making each change. Name the signed-in user once for the whole request, in a middleware of your own:
+
+```php
+public function handle(Request $request, Closure $next): Response
+{
+    if ($request->user() !== null) {
+        $this->recordingService->recordAs($request->user());
+    }
+
+    return $next($request);
+}
+```
+
+Jobs dispatched during the request are credited to the same user. Elsewhere, name someone for a callback, or credit nobody:
 
 ```php
 $recordings->recordAs($user, fn () => $recordings->archive($recording));
@@ -136,13 +151,22 @@ $recordings->restore($recording);
 The Recycle Bin lists each archived item once. Anything archived along with it comes back when it's restored. Register types in a service provider's `boot` method, so the purge command sees them too.
 
 ```php
-$recycleBin->register(Post::class, 'Post');
+$recycleBin->register(Post::class, Lang::get('posts.post'));
 
 $recycleBin->archivedRootsVisibleTo($user)->paginate(); // what $user may see
 
-$recycleBin->restore($user, $identifiers);
+$recycleBin->restore($recordings);
 
-$recycleBin->deleteForever($user, $identifiers, reason: 'Duplicate');
+$recycleBin->deleteForever($recordings, reason: 'Duplicate');
+```
+
+`restore()` and `deleteForever()` don't check who may make the change, so authorise each item first, such as in a form request. Items that have left the Recycle Bin are skipped.
+
+```php
+$recordings = $recycleBin->archivedRootsVisibleTo($user)
+    ->whereIdentifierIn($request->validated('items'))
+    ->get()
+    ->filter(fn (Recording $recording): bool => $user->can('restore', $recording));
 ```
 
 Items deleted forever wait 90 days before they're purged, and can be recovered until then.
@@ -174,7 +198,7 @@ class OwnArchivedItems implements DecidesRecycleBinVisibility
 
 ### Purging
 
-The purge removes rows, versions, history and stored files for good.
+The purge removes rows, versions, history, and stored files for good.
 
 ```php
 Schedule::command('recordings:purge')->daily();
@@ -225,13 +249,22 @@ $links->withCount('post.tags', $query, as: 'tags_count');
 Queries only return active recordings.
 
 ```php
-Recordings::recordings()->ofType(Post::class)->get();
+Recordings::recordings()
+    ->ofType(Post::class)
+    ->get();
 
-Recordings::recordings()->onlyArchived()->get();
+Recordings::recordings()
+    ->onlyArchived()
+    ->get();
 
-Recordings::recordings()->onlyDiscarded()->get();
+Recordings::recordings()
+    ->onlyDiscarded()
+    ->get();
 
-Recordings::recordings()->withInactive()->inTree($recording)->get();
+Recordings::recordings()
+    ->withInactive()
+    ->inTree($recording)
+    ->get();
 ```
 
 ```php
@@ -248,17 +281,99 @@ $recording->creator;
 
 ### Identifiers
 
-Recordings use their `id` in route model binding, queued jobs and the Recycle Bin. You may switch to a `uuid` or a `sqid` instead.
+Recordings and history entries appear outside your application by an identifier, in route model binding, queued jobs, the Recycle Bin, and the `exists` rule. You choose what that identifier is with a class in the configuration. Set it before you migrate, because the migrations add the column a UUID or ULID is stored in.
 
 ```php
-'identifier' => 'id',
+use Haztakki\Recordings\Identifiers\UlidIdentifier;
+
+'identifier' => UlidIdentifier::class,
 ```
+
+| Class | Looks like | Stored in |
+|---|---|---|
+| `UlidIdentifier` | `01JFX3…` | A `ulid` column. It's the default. |
+| `KeyIdentifier` | `42` | Nothing |
+| `UuidIdentifier` | `019ae4d2-…` | A `uuid` column |
+| `SqidIdentifier` | `Lk3x9vQp` | Nothing. It's made from the `id`. |
+
+All four are in `Haztakki\Recordings\Identifiers`. The numeric `id` always stays the key inside your application.
 
 ```php
 $recording->identifier();
 
-Recording::keysFromIdentifiers($identifiers);
+Recordings::recordings()
+    ->whereIdentifier($value)
+    ->first();
+
+Recordings::recordings()
+    ->whereIdentifierIn($values)
+    ->get();
+
+Recording::keysFromIdentifiers($values);
 ```
+
+A value that can't be an identifier matches nothing, rather than throwing.
+
+#### Switching after you've migrated
+
+A UUID or ULID needs its column on both tables. Add it in a migration of your own, and fill it for the rows that already exist:
+
+```php
+Schema::table('recordings', function (Blueprint $table): void {
+    $table->ulid()->nullable()->unique()->after('id');
+});
+
+DB::table('recordings')
+    ->whereNull('ulid')
+    ->lazyById()
+    ->each(function (object $recording): void {
+        DB::table('recordings')
+            ->where('id', $recording->id)
+            ->update(['ulid' => (string) Str::ulid()]);
+    });
+```
+
+Do the same for `recording_events`. New rows get their identifier automatically.
+
+#### Writing your own identifier
+
+When the identifier is stored in a column, extend `ColumnIdentifier`:
+
+```php
+use Haztakki\Recordings\Identifiers\ColumnIdentifier;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Str;
+
+class PublicIdIdentifier extends ColumnIdentifier
+{
+    public function defineColumn(Blueprint $table): void
+    {
+        $table->ulid($this->column())->unique();
+    }
+
+    protected function column(): string
+    {
+        return 'public_id';
+    }
+
+    protected function generate(): string
+    {
+        return (string) Str::ulid();
+    }
+
+    protected function isValid(string $identifier): bool
+    {
+        return Str::isUlid($identifier);
+    }
+}
+```
+
+Anything else implements `Haztakki\Recordings\Contracts\Identifier`:
+
+- `name()` is the name a route can use as its binding field, such as `{recording:public_id}`.
+- `for()` returns a model's identifier.
+- `scope()` narrows a query to the model with that identifier, and `scopeMany()` to the models with any of them. A value that can't be an identifier must match nothing, rather than throw.
+- `assign()` runs as a recording or history entry is created, to fill in its identifier.
 
 ### Tenancy
 
@@ -269,10 +384,12 @@ Recording::keysFromIdentifiers($identifiers);
 ],
 ```
 
-Every recording then belongs to one team. Queries, trees and links never cross into another.
+Every recording then belongs to one team. Queries, trees, and links never cross into another.
 
 ```php
-Recordings::recordings()->withoutTenant()->get();
+Recordings::recordings()
+    ->withoutTenant()
+    ->get();
 
 $tenancy->runAs($team->getKey(), fn () => ...);
 ```
@@ -281,7 +398,7 @@ $tenancy->runAs($team->getKey(), fn () => ...);
 
 You don't need a policy for recordings. Each check is passed to the policy of the model the recording holds.
 
-`RecordingService` doesn't check permissions, so authorise before you call it. The Recycle Bin checks them itself.
+Neither `RecordingService` nor the Recycle Bin checks permissions, so authorise before you call them.
 
 ```php
 Gate::allows('restore', $recording); // PostPolicy::restore()
@@ -295,7 +412,7 @@ Gate::allows('restore', $recording); // PostPolicy::restore()
 'title' => [RecordingRules::unique(Post::class, 'title', ignore: $recording)],
 ```
 
-`exists()` takes the configured identifier, so the input can be an id, uuid or sqid, whichever your app shows. A value that can't be an identifier fails validation.
+`exists()` takes the configured identifier, whichever one your application shows. A value that can't be an identifier fails validation.
 
 ### Events
 
@@ -315,6 +432,8 @@ Gate::allows('restore', $recording); // PostPolicy::restore()
     'recording_events' => 'recording_events',
 ],
 
+'identifier' => UlidIdentifier::class,
+
 'require_creator' => true,
 
 'transaction_attempts' => 3,
@@ -326,9 +445,15 @@ Nothing is final, so any class can be extended.
 
 ### Translations
 
+The package's strings are in `en_GB`. Set it as your fallback locale, or publish them to add your own locales.
+
 ```bash
 php artisan vendor:publish --tag="haztakki-recordings-translations"
 ```
+
+## Changes
+
+See the [changelog](CHANGELOG.md).
 
 ## Testing
 

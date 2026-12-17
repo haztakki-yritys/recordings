@@ -14,16 +14,9 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
 
-/**
- * Validation rules that only count active recordings, and only those of the
- * current tenant when tenancy is on.
- */
 class RecordingRules
 {
     /**
-     * Takes the configured identifier, so the value can be an id,
-     * uuid or sqid, whichever the app shows.
-     *
      * @param  class-string<Model>  $type
      */
     public static function exists(string $type): ExistingRecording
@@ -40,12 +33,18 @@ class RecordingRules
 
         return Rule::unique($content->getTable(), $column)
             ->ignore($ignore?->recordable_id, $content->getKeyName())
-            ->where(fn (Builder $query): Builder => $query->whereExists(fn (Builder $recordings): Builder => self::inCurrentTenant($recordings
-                ->selectRaw('1')
-                ->from(Recordings::recordingsTable())
-                ->whereColumn(Recordings::recordingsColumn('recordable_id'), $content->qualifyColumn($content->getKeyName()))
-                ->where(Recordings::recordingsColumn('recordable_type'), $content->getMorphClass())
-                ->where(Recordings::recordingsColumn('status'), RecordingStatus::Active->value), Recordings::recordingsTable())));
+            ->where(fn (Builder $query): Builder => $query->whereExists(fn (Builder $recordings): Builder => self::activeRecordingsOf($recordings, $content)));
+    }
+
+    private static function activeRecordingsOf(Builder $recordings, Model $content): Builder
+    {
+        $recordings->selectRaw('1')
+            ->from(Recordings::recordingsTable())
+            ->whereColumn(Recordings::recordingsColumn('recordable_id'), $content->qualifyColumn($content->getKeyName()))
+            ->where(Recordings::recordingsColumn('recordable_type'), $content->getMorphClass())
+            ->where(Recordings::recordingsColumn('status'), RecordingStatus::Active->value);
+
+        return self::inCurrentTenant($recordings, Recordings::recordingsTable());
     }
 
     private static function inCurrentTenant(Builder $query, string $table): Builder

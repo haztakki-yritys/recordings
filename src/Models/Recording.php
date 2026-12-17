@@ -15,7 +15,6 @@ use Haztakki\Recordings\Models\Scopes\TenantScope;
 use Haztakki\Recordings\Recordings;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
-use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,7 +23,6 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use LogicException;
 
 /**
- * @property string $uuid
  * @property int|null $parent_id
  * @property int|null $root_id
  * @property string $recordable_type
@@ -37,7 +35,6 @@ use LogicException;
  * @property int|null $creator_id
  */
 #[ScopedBy(ActiveRecordingScope::class)]
-#[Unguarded]
 class Recording extends Model
 {
     use BelongsToTenant;
@@ -61,6 +58,21 @@ class Recording extends Model
             'position' => 'integer',
             'creator_id' => 'integer',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        self::creating(function (): void {
+            self::ensureCreatingThroughService();
+        });
+
+        self::updating(function (Recording $recording): void {
+            $recording->ensureChangingThroughService();
+        });
+
+        self::deleting(function (): never {
+            throw new LogicException('Recordings are only removed by purging.');
+        });
     }
 
     /**
@@ -131,8 +143,6 @@ class Recording extends Model
     }
 
     /**
-     * Everything archived together with this recording, itself included.
-     *
      * @return HasMany<static, $this>
      */
     public function archivedGroup(): HasMany
@@ -157,6 +167,11 @@ class Recording extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(Recordings::userModel(), 'creator_id');
+    }
+
+    public function hasStatus(RecordingStatus $status): bool
+    {
+        return $this->status === $status;
     }
 
     public function isActive(): bool
@@ -187,6 +202,27 @@ class Recording extends Model
         return $this->parent_id === $parent->getKey();
     }
 
+    public function isSiblingOf(Recording $recording): bool
+    {
+        return $this->parent_id === $recording->parent_id
+            && $this->recordable_type === $recording->recordable_type;
+    }
+
+    public function isRootedAt(?int $rootId): bool
+    {
+        return $this->root_id === $rootId;
+    }
+
+    public function isAtPosition(int $position): bool
+    {
+        return $this->position === $position;
+    }
+
+    public function isAtVersionOf(RecordingEvent $event): bool
+    {
+        return $this->recordable_id === $event->recordable_id;
+    }
+
     public function isChildOfRoot(): bool
     {
         return $this->parent_id === $this->root_id;
@@ -207,10 +243,6 @@ class Recording extends Model
         return $this->archiverKey() === $user->getKey();
     }
 
-    /**
-     * Uses archived_by_id when the query selected it, and otherwise reads the
-     * latest archiving event.
-     */
     public function archiverKey(): ?int
     {
         $archiverKey = array_key_exists('archived_by_id', $this->getAttributes())
@@ -259,25 +291,6 @@ class Recording extends Model
         return $recordable;
     }
 
-    protected static function booted(): void
-    {
-        self::creating(function (Recording $recording): void {
-            if (! self::writesAllowed()) {
-                throw new LogicException('Recordings are only created through RecordingService.');
-            }
-        });
-
-        self::updating(function (Recording $recording): void {
-            if (! self::writesAllowed() && $recording->guardedChanges() !== []) {
-                throw new LogicException('A recording only changes through RecordingService, apart from its position.');
-            }
-        });
-
-        self::deleting(function (): never {
-            throw new LogicException('Recordings are only removed by purging.');
-        });
-    }
-
     /**
      * @param  Builder<static>  $query
      * @param  class-string<Model>  $type
@@ -324,6 +337,20 @@ class Recording extends Model
     {
         $query->withInactive()
             ->where($this->qualifyColumn('status'), RecordingStatus::Discarded);
+    }
+
+    private static function ensureCreatingThroughService(): void
+    {
+        if (! self::writesAllowed()) {
+            throw new LogicException('Recordings are only created through RecordingService.');
+        }
+    }
+
+    private function ensureChangingThroughService(): void
+    {
+        if (! self::writesAllowed() && $this->guardedChanges() !== []) {
+            throw new LogicException('A recording only changes through RecordingService, apart from its position.');
+        }
     }
 
     private function latestArchiverKey(): mixed

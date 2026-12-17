@@ -6,10 +6,8 @@ use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Events\RecordingsPurging;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
-use Haztakki\Recordings\Services\RecordingPurgeService;
 use Haztakki\Recordings\Tests\Fixtures\Attachment;
 use Haztakki\Recordings\Tests\Fixtures\Note;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 
@@ -19,18 +17,7 @@ beforeEach(function (): void {
     Attachment::$purgedPaths = [];
 });
 
-function discardRecording(Recording $recording): void
-{
-    recordingService()->archive($recording);
-    recordingService()->discard($recording);
-}
-
-function purge(Recording $recording): void
-{
-    App::make(RecordingPurgeService::class)->purge(freshRecording($recording));
-}
-
-test('purging removes the subtree, every version and all history', function (): void {
+it('removes the subtree, every version, and all history when purging', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -38,15 +25,20 @@ test('purging removes the subtree, every version and all history', function (): 
         'name' => 'Child again',
     ]);
 
-    discardRecording($parent);
+    archiveOrDiscard($parent, RecordingStatus::Discarded);
+
     purge($parent);
 
-    expect(Recording::query()->withInactive()->count())->toBe(0)
+    $remainingRecordings = Recording::query()
+        ->withInactive()
+        ->count();
+
+    expect($remainingRecordings)->toBe(0)
         ->and(RecordingEvent::query()->count())->toBe(0)
         ->and(Note::query()->count())->toBe(0);
 });
 
-test('purging tells content with stored files to remove them, after the rows are gone', function (): void {
+it('tells content with stored files to remove them once its rows are purged', function (): void {
     $recording = recordingService()->record(new Attachment([
         'path' => 'files/first.pdf',
     ]));
@@ -55,48 +47,50 @@ test('purging tells content with stored files to remove them, after the rows are
         'path' => 'files/second.pdf',
     ]);
 
-    discardRecording($recording);
+    archiveOrDiscard($recording, RecordingStatus::Discarded);
+
     purge($recording);
 
     expect(Attachment::$purgedPaths)->toEqualCanonicalizing(['files/first.pdf', 'files/second.pdf']);
 });
 
-test('purging announces the recordings it is about to remove', function (): void {
+it('announces the recordings a purge is about to remove', function (): void {
     Event::fake([RecordingsPurging::class]);
 
     $recording = recordNote();
 
-    discardRecording($recording);
+    archiveOrDiscard($recording, RecordingStatus::Discarded);
+
     purge($recording);
 
     Event::assertDispatched(RecordingsPurging::class, fn (RecordingsPurging $event): bool => $event->recordingIds === [$recording->getKey()]);
 });
 
-test('only discarded recordings can be purged', function (): void {
+it('purges only discarded recordings', function (): void {
     purge(recordNote());
 })
     ->throws(LogicException::class, 'Only discarded recordings can be purged.');
 
-test('a recording recovered after it was loaded for purging is kept', function (): void {
+it('keeps a recording recovered after it was loaded for purging', function (): void {
     $recording = recordNote();
 
-    discardRecording($recording);
+    archiveOrDiscard($recording, RecordingStatus::Discarded);
 
     $loadedForPurge = freshRecording($recording);
 
     recordingService()->recoverDiscarded(freshRecording($recording));
 
-    expect(fn () => App::make(RecordingPurgeService::class)->purge($loadedForPurge))
+    expect(fn () => purgeService()->purge($loadedForPurge))
         ->toThrow(LogicException::class, 'Only discarded recordings can be purged')
         ->and(statusOf($recording))->toBe(RecordingStatus::Archived);
 });
 
-test('stored files are kept when the transaction around the purge rolls back', function (): void {
+it('keeps stored files when the transaction around the purge rolls back', function (): void {
     $recording = recordingService()->record(new Attachment([
         'path' => 'files/kept.pdf',
     ]));
 
-    discardRecording($recording);
+    archiveOrDiscard($recording, RecordingStatus::Discarded);
 
     expect(fn () => DB::transaction(function () use ($recording): void {
         purge($recording);
@@ -108,7 +102,7 @@ test('stored files are kept when the transaction around the purge rolls back', f
         ->and(statusOf($recording))->toBe(RecordingStatus::Discarded);
 });
 
-test('purging a wider tree takes no more queries than a narrow one', function (): void {
+it('purges a wider tree in no more queries than a narrow one', function (): void {
     $queriesToPurge = function (int $children): int {
         $parent = recordNote('Parent');
 
@@ -116,14 +110,14 @@ test('purging a wider tree takes no more queries than a narrow one', function ()
             recordNote("Child {$number}", $parent);
         }
 
-        discardRecording($parent);
+        archiveOrDiscard($parent, RecordingStatus::Discarded);
 
         $loaded = freshRecording($parent);
 
         DB::flushQueryLog();
         DB::enableQueryLog();
 
-        App::make(RecordingPurgeService::class)->purge($loaded);
+        purgeService()->purge($loaded);
 
         DB::disableQueryLog();
 

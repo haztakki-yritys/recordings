@@ -7,11 +7,8 @@ use Haztakki\Recordings\Events\RecycleBinChanged;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\RecycleBin\ConfiguredRetention;
 use Haztakki\Recordings\Services\RecycleBinService;
-use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\NotePolicy;
 use Haztakki\Recordings\Tests\Fixtures\OwnArchivedItems;
-use Haztakki\Recordings\Tests\Fixtures\Tag;
-use Haztakki\Recordings\Tests\Fixtures\User;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
@@ -20,46 +17,24 @@ use Illuminate\Support\Facades\Event;
 beforeEach(function (): void {
     $this->user = signIn();
 
-    NotePolicy::$restorerKeys = [$this->user->getKey()];
-
-    recycleBin()->register(Note::class, 'Note');
+    registerNotesInRecycleBin($this->user);
 });
 
-function recycleBin(): RecycleBinService
-{
-    return App::make(RecycleBinService::class);
-}
-
-function archivedNote(string $name = 'Plan', ?Recording $parent = null): Recording
-{
-    $recording = recordNote($name, $parent);
-
-    recordingService()->archive($recording);
-
-    return freshRecording($recording);
-}
-
-/**
- * @return list<int>
- */
-function keysInRecycleBinFor(User $user): array
-{
-    return recycleBin()->archivedRootsVisibleTo($user)
-        ->pluck('recordings.id')
-        ->all();
-}
-
-test('the Recycle Bin lists archived roots of registered types', function (): void {
+it('lists archived roots of registered types in the Recycle Bin', function (): void {
     $archived = archivedNote();
+
     recordNote('Still active');
-    $tag = recordingService()->record(new Tag(['name' => 'Unregistered']));
+
+    $tag = recordTag('Unregistered');
+
     recordingService()->archive($tag);
 
     expect(keysInRecycleBinFor($this->user))->toBe([$archived->getKey()]);
 });
 
-test('items archived along with their parent only show the parent', function (): void {
+it('shows only the parent of items archived along with it', function (): void {
     $parent = recordNote('Parent');
+
     recordNote('Child', $parent);
 
     recordingService()->archive($parent);
@@ -67,13 +42,18 @@ test('items archived along with their parent only show the parent', function ():
     expect(keysInRecycleBinFor($this->user))->toBe([$parent->getKey()]);
 });
 
-test('the Recycle Bin knows who archived each item', function (): void {
+it('knows who archived each item in the Recycle Bin', function (): void {
     archivedNote();
 
-    expect(recycleBin()->archivedRootsVisibleTo($this->user)->sole()->archiverKey())->toBe($this->user->getKey());
+    $archiverKey = recycleBin()
+        ->archivedRootsVisibleTo($this->user)
+        ->sole()
+        ->archiverKey();
+
+    expect($archiverKey)->toBe($this->user->getKey());
 });
 
-test('the visibility contract narrows what each person sees', function (): void {
+it('narrows what each person sees through the visibility contract', function (): void {
     Config::set('haztakki-recordings.recycle_bin.visibility', OwnArchivedItems::class);
 
     $mine = archivedNote('Mine');
@@ -84,53 +64,53 @@ test('the visibility contract narrows what each person sees', function (): void 
     expect(keysInRecycleBinFor($this->user))->toBe([$mine->getKey()]);
 });
 
-test('restoring goes through the content policy', function (): void {
+it('restores an item through the content policy', function (): void {
     $archived = archivedNote();
 
-    expect(recycleBin()->restore($this->user, [$archived->identifier()]))->toBe(1)
+    expect(recycleBin()->restore(allowedInRecycleBin($this->user, [$archived->identifier()], 'restore')))->toBe(1)
         ->and(statusOf($archived))->toBe(RecordingStatus::Active);
 });
 
-test('restoring is skipped when the content policy says no', function (): void {
+it('skips restoring an item when the content policy says no', function (): void {
     NotePolicy::$restorerKeys = [];
 
     $archived = archivedNote();
 
-    expect(recycleBin()->restore($this->user, [$archived->identifier()]))->toBe(0)
+    expect(recycleBin()->restore(allowedInRecycleBin($this->user, [$archived->identifier()], 'restore')))->toBe(0)
         ->and(statusOf($archived))->toBe(RecordingStatus::Archived);
 });
 
-test('changes in the Recycle Bin are announced', function (): void {
+it('announces changes in the Recycle Bin', function (): void {
     Event::fake([RecycleBinChanged::class]);
 
     $archived = archivedNote();
 
-    recycleBin()->restore($this->user, [$archived->identifier()]);
+    recycleBin()->restore(allowedInRecycleBin($this->user, [$archived->identifier()], 'restore'));
 
     Event::assertDispatched(RecycleBinChanged::class, fn (RecycleBinChanged $event): bool => $event->recording->is($archived));
 });
 
-test('deleting forever discards the item and keeps its rows during retention', function (): void {
+it('discards an item deleted forever and keeps its rows during retention', function (): void {
     $archived = archivedNote();
 
-    expect(recycleBin()->deleteForever($this->user, [$archived->identifier()], 'Duplicate'))->toBe(1)
+    expect(recycleBin()->deleteForever(allowedInRecycleBin($this->user, [$archived->identifier()], 'forceDelete'), 'Duplicate'))->toBe(1)
         ->and(statusOf($archived))->toBe(RecordingStatus::Discarded);
 });
 
-test('deleting forever with no retention purges at once', function (): void {
+it('purges an item deleted forever at once when there is no retention', function (): void {
     Config::set('haztakki-recordings.recycle_bin.discarded_retention_in_days', 0);
 
     $archived = archivedNote();
 
-    recycleBin()->deleteForever($this->user, [$archived->identifier()]);
+    recycleBin()->deleteForever(allowedInRecycleBin($this->user, [$archived->identifier()], 'forceDelete'));
 
-    expect(Recording::query()->withInactive()->whereKey($archived->getKey())->exists())->toBeFalse();
+    expect(recordingExists($archived))->toBeFalse();
 });
 
-test('the purge command removes items once their retention has passed', function (): void {
+it('removes items with the purge command once their retention has passed', function (): void {
     $archived = archivedNote();
 
-    recycleBin()->deleteForever($this->user, [$archived->identifier()]);
+    recycleBin()->deleteForever(allowedInRecycleBin($this->user, [$archived->identifier()], 'forceDelete'));
 
     $this->artisan('recordings:purge')
         ->expectsOutput('Purged 0 items.');
@@ -140,15 +120,15 @@ test('the purge command removes items once their retention has passed', function
     $this->artisan('recordings:purge --dry-run')
         ->expectsOutput('1 item would be purged.');
 
-    expect(Recording::query()->withInactive()->whereKey($archived->getKey())->exists())->toBeTrue();
+    expect(recordingExists($archived))->toBeTrue();
 
     $this->artisan('recordings:purge')
         ->expectsOutput('Purged 1 item.');
 
-    expect(Recording::query()->withInactive()->whereKey($archived->getKey())->exists())->toBeFalse();
+    expect(recordingExists($archived))->toBeFalse();
 });
 
-test('archived items are deleted forever by the app once their retention has passed', function (): void {
+it('deletes archived items forever as the application once their retention has passed', function (): void {
     Config::set('haztakki-recordings.recycle_bin.archived_retention_in_days', 30);
 
     $archived = archivedNote();
@@ -162,7 +142,7 @@ test('archived items are deleted forever by the app once their retention has pas
         ->and(latestHistoryEntryOf($archived)->creator_id)->toBeNull();
 });
 
-test('the purge command warns when archived items wait but no types are registered', function (): void {
+it('warns from the purge command when archived items wait but no types are registered', function (): void {
     archivedNote();
 
     App::forgetInstance(RecycleBinService::class);
@@ -171,14 +151,14 @@ test('the purge command warns when archived items wait but no types are register
         ->expectsOutputToContain('No Recycle Bin types are registered');
 });
 
-test('the purge command gives no warning once types are registered', function (): void {
+it('gives no warning from the purge command once types are registered', function (): void {
     archivedNote();
 
     $this->artisan('recordings:purge')
         ->doesntExpectOutputToContain('No Recycle Bin types are registered');
 });
 
-test('archived items stay until someone acts when archived retention is unset', function (): void {
+it('keeps archived items until someone acts when archived retention is unset', function (): void {
     $archived = archivedNote();
 
     Date::setTestNow(Date::now()->addYears(5));
@@ -189,7 +169,7 @@ test('archived items stay until someone acts when archived retention is unset', 
     expect(statusOf($archived))->toBe(RecordingStatus::Archived);
 });
 
-test('invalid retention falls back to safe defaults', function (mixed $configured, ?int $archived, int $discarded): void {
+it('falls back to safe defaults for invalid retention', function (mixed $configured, ?int $archived, int $discarded): void {
     Config::set('haztakki-recordings.recycle_bin.archived_retention_in_days', $configured);
     Config::set('haztakki-recordings.recycle_bin.discarded_retention_in_days', $configured);
 

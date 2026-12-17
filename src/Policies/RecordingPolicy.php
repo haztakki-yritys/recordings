@@ -8,11 +8,6 @@ use Haztakki\Recordings\Models\Recording;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 
-/**
- * Forwards every check on a recording to the policy of its content, so
- * a note is restored under the note policy's rules. To decide on the
- * recording itself, extend this class and name yours in the config.
- */
 class RecordingPolicy
 {
     /**
@@ -45,10 +40,9 @@ class RecordingPolicy
             ->first();
     }
 
+    // Asked through the gate, so that the content policy's before() and
+    // denial responses apply just as they do for the content itself.
     /**
-     * Asked through the gate, so the content policy's before() and denial
-     * responses apply just as they do for the content itself.
-     *
      * @param  array<int, mixed>  $extraArguments
      */
     protected function contentPolicyAllows(string $ability, Model $user, Model $content, array $extraArguments): bool

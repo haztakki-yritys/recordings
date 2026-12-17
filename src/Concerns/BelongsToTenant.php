@@ -14,15 +14,14 @@ use Illuminate\Support\Facades\App;
 use LogicException;
 
 /**
- * The scope is always registered and checks the settings when it runs, so
- * turning tenancy on or off never depends on when the model first booted.
- *
  * @mixin Model
  */
 trait BelongsToTenant
 {
     public static function bootBelongsToTenant(): void
     {
+        // The scope is always registered and checks the settings when it runs,
+        // so turning tenancy on or off never depends on when a model booted.
         static::addGlobalScope(new TenantScope);
 
         static::creating(function (Model $model): void {

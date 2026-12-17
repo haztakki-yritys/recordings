@@ -11,7 +11,7 @@ beforeEach(function (): void {
     RecordsNoteInJob::$creatorKey = null;
 });
 
-test('a job dispatched inside recordAs records as that person', function (): void {
+it('records as the person when a job is dispatched inside recordAs', function (): void {
     $creator = createUser('Kaisa');
 
     recordingService()->recordAs($creator, function (): void {
@@ -21,7 +21,7 @@ test('a job dispatched inside recordAs records as that person', function (): voi
     expect(RecordsNoteInJob::$creatorKey)->toBe($creator->getKey());
 });
 
-test('a nested recordAs hands back to the outer person', function (): void {
+it('hands back to the outer person after a nested recordAs', function (): void {
     $outer = createUser('Kaisa');
     $inner = createUser('Ville');
 
@@ -34,7 +34,7 @@ test('a nested recordAs hands back to the outer person', function (): void {
     expect($recording->creator_id)->toBe($outer->getKey());
 });
 
-test('recordAs hands back even when its callback fails', function (): void {
+it('hands back from recordAs even when its callback fails', function (): void {
     $outer = createUser('Kaisa');
     $inner = createUser('Ville');
 
@@ -50,14 +50,14 @@ test('recordAs hands back even when its callback fails', function (): void {
     expect($recording->creator_id)->toBe($outer->getKey());
 });
 
-test('recordAs only applies inside its callback', function (): void {
+it('applies recordAs only inside its callback', function (): void {
     recordingService()->recordAs(createUser('Kaisa'), fn (): Recording => recordNote('Inside'));
 
     recordNote('Outside');
 })
     ->throws(LogicException::class, 'Nobody is set to record this change');
 
-test('deleting a person keeps what they recorded', function (): void {
+it('keeps what a person recorded when they are deleted', function (): void {
     $user = signIn(createUser('Kaisa'));
 
     $recording = recordNote();
@@ -72,7 +72,7 @@ test('deleting a person keeps what they recorded', function (): void {
         ->and($entry->creator_id)->toBeNull();
 });
 
-test('recordAsSystem inside recordAs credits nobody, then hands back', function (): void {
+it('credits nobody through recordAsSystem inside recordAs, then hands back', function (): void {
     $person = createUser('Kaisa');
 
     [$bySystem, $byPerson] = recordingService()->recordAs($person, fn (): array => [
@@ -84,7 +84,7 @@ test('recordAsSystem inside recordAs credits nobody, then hands back', function 
         ->and($byPerson->creator_id)->toBe($person->getKey());
 });
 
-test('a person without an integer key is refused as the creator', function (): void {
+it('refuses a person without an integer key as the creator', function (): void {
     $person = new class extends Model
     {
         public $incrementing = false;
@@ -97,3 +97,26 @@ test('a person without an integer key is refused as the creator', function (): v
     recordingService()->recordAs($person, fn (): Recording => recordNote());
 })
     ->throws(LogicException::class, 'integer keys');
+
+it('does not credit a signed-in person without recordAs', function (): void {
+    signOut();
+
+    test()->actingAs(createUser('Kaisa'));
+
+    recordNote();
+})
+    ->throws(LogicException::class, 'Nobody is set to record this change');
+
+it('credits the person for the rest of the request when recordAs has no callback', function (): void {
+    signOut();
+
+    $person = createUser('Kaisa');
+
+    recordingService()->recordAs($person);
+
+    $first = recordNote('First');
+    $second = recordNote('Second');
+
+    expect(latestHistoryEntryOf($first)->creator_id)->toBe($person->getKey())
+        ->and(latestHistoryEntryOf($second)->creator_id)->toBe($person->getKey());
+});

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Haztakki\Recordings\Identifiers\UlidIdentifier;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
 use Haztakki\Recordings\Policies\RecordingPolicy;
@@ -15,9 +16,10 @@ return [
     | Models
     |--------------------------------------------------------------------------
     |
-    | The models the package uses. Extend the package's own models to add
-    | relationships or behaviour, then name your classes here. The user
-    | model falls back to the "users" auth provider's model when unset.
+    | The models the package uses. Extend the package's own models
+    | to add relationships or behaviour, then name your classes
+    | here. When the user model is unset, it falls back to
+    | the model of the "users" authentication provider.
     |
     */
 
@@ -32,8 +34,8 @@ return [
     | Tables
     |--------------------------------------------------------------------------
     |
-    | The tables recordings and their history live in. Set these before the
-    | migrations run.
+    | The tables recordings and their history live
+    | in. Set these before the migrations run.
     |
     */
 
@@ -47,13 +49,14 @@ return [
     | Identifier
     |--------------------------------------------------------------------------
     |
-    | The identifier recordings and history entries use outside your app,
-    | in route model binding, queued jobs and the Recycle Bin's actions.
-    | It may be "id", "uuid" or "sqid". Keys inside your app stay ids.
+    | The class that names recordings and history entries outside the
+    | application, as in route model binding, queued jobs, and the
+    | Recycle Bin. Choose one before you migrate, because the
+    | migrations add the column a UUID or ULID is stored in.
     |
     */
 
-    'identifier' => 'id',
+    'identifier' => UlidIdentifier::class,
 
     /*
     |--------------------------------------------------------------------------
@@ -61,9 +64,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | Name a tenant model, such as a team, to give every recording an owner
-    | that is scoped, locked and checked on each change. The resolver says
-    | which owner the current request or job is working for. Leave the
-    | model unset when the application only has a single owner.
+    | that is scoped, locked, and checked on each change. The resolver
+    | says which owner the current request or job works for. Leave
+    | the model unset when the application has a single owner.
     |
     */
 
@@ -78,8 +81,8 @@ return [
     | Creator
     |--------------------------------------------------------------------------
     |
-    | When true, every change needs a signed-in user or recordAs(). Turn it
-    | off when changes can come from someone who is not signed in.
+    | When true, every change needs a signed-in user or recordAs(). Turn
+    | it off when changes can come from someone who is not signed in.
     |
     */
 
@@ -101,8 +104,8 @@ return [
     | Authorisation
     |--------------------------------------------------------------------------
     |
-    | The policy registered for recordings. The default forwards each check
-    | to the policy of the recording's content.
+    | The policy registered for recordings. By default it forwards
+    | each check to the policy of the content of the recording.
     |
     */
 
@@ -113,11 +116,11 @@ return [
     | Recycle Bin
     |--------------------------------------------------------------------------
     |
-    | Visibility decides which archived items a person is able to see, and
-    | retention decides how many days archived items wait before they're
-    | deleted forever, then how long those wait before they're purged.
-    | Null keeps archived items, zero purges at once, and an unset or
-    | invalid purge delay falls back to the default of 90 days.
+    | Visibility decides which archived items a person can see. Retention
+    | decides how many days archived items wait before they're deleted
+    | forever, and how long those then wait before they're purged.
+    | Null keeps archived items, zero purges them at once, and
+    | an unset or invalid purge delay falls back to 90 days.
     |
     */
 

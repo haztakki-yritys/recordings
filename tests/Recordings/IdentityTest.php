@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingStatus;
+use Haztakki\Recordings\Identifiers\KeyIdentifier;
+use Haztakki\Recordings\Identifiers\SqidIdentifier;
+use Haztakki\Recordings\Identifiers\UlidIdentifier;
+use Haztakki\Recordings\Identifiers\UuidIdentifier;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
 use Haztakki\Recordings\Rules\RecordingRules;
@@ -11,6 +15,7 @@ use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -18,16 +23,35 @@ beforeEach(function (): void {
     signIn();
 });
 
-test('every recording gets a uuid of its own', function (): void {
+it('fills a column identifier on every recording and history entry', function (string $identifier, string $column, Closure $isValid): void {
+    Config::set('haztakki-recordings.identifier', $identifier);
+
     $first = recordNote('First');
     $second = recordNote('Second');
 
-    expect($first->uuid)->toBeUuid()
-        ->and($second->uuid)->toBeUuid()
-        ->and($first->uuid)->not->toBe($second->uuid);
-});
+    expect($isValid($first->getAttribute($column)))->toBeTrue()
+        ->and($isValid(latestHistoryEntryOf($first)->getAttribute($column)))->toBeTrue()
+        ->and($first->getAttribute($column))->not->toBe($second->getAttribute($column))
+        ->and($first->identifier())->toBe($first->getAttribute($column));
+})
+    ->with([
+        'uuid' => [UuidIdentifier::class, 'uuid', Str::isUuid(...)],
+        'ulid' => [UlidIdentifier::class, 'ulid', Str::isUlid(...)],
+    ]);
 
-test('a recording given a uuid keeps it', function (): void {
+it('stores nothing for the key and sqid identifiers', function (string $identifier): void {
+    Config::set('haztakki-recordings.identifier', $identifier);
+
+    $recording = recordNote();
+
+    expect($recording->uuid)->toBeNull()
+        ->and($recording->ulid)->toBeNull();
+})
+    ->with([KeyIdentifier::class, SqidIdentifier::class]);
+
+it('keeps the uuid a recording is given', function (): void {
+    Config::set('haztakki-recordings.identifier', UuidIdentifier::class);
+
     $uuid = (string) Str::uuid();
 
     $recording = Recording::allowWrites(fn (): Recording => Recording::query()
@@ -41,45 +65,48 @@ test('a recording given a uuid keeps it', function (): void {
     expect($recording->uuid)->toBe($uuid);
 });
 
-test('a recording knows its content type', function (): void {
+it('knows the content type of a recording', function (): void {
     $recording = recordNote();
 
     expect($recording->isA(Note::class))->toBeTrue()
         ->and($recording->isA(Tag::class))->toBeFalse();
 });
 
-test('recordings use their id outside the app by default', function (): void {
+it('uses a ulid for recordings outside the application by default', function (): void {
     $recording = recordNote();
 
-    expect($recording->identifier())->toBe($recording->getKey())
-        ->and($recording->getRouteKey())->toBe($recording->getKey())
-        ->and($recording->getQueueableId())->toBe($recording->getKey())
+    expect(Str::isUlid($recording->identifier()))->toBeTrue()
+        ->and($recording->identifier())->toBe($recording->ulid)
+        ->and($recording->getRouteKey())->toBe($recording->ulid)
+        ->and($recording->getQueueableId())->toBe($recording->ulid)
         ->and($recording->toArray())->not->toHaveKey('sqid');
 });
 
-test('a route binds a recording by the configured identifier only', function (string $identifier, string $other): void {
+it('binds a recording to a route by the configured identifier only', function (string $identifier, string $other): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     Route::middleware(SubstituteBindings::class)
-        ->get('/recordings-test/notes/{note}', fn (Recording $note): string => $note->uuid);
+        ->get('/recordings-test/notes/{note}', fn (Recording $note): string => 'note '.$note->getKey())
+        ->name('recordings-test.notes.show');
 
     $recording = recordNote();
 
-    $this->get('/recordings-test/notes/'.$recording->identifier())
+    $this->get(URL::route('recordings-test.notes.show', $recording))
         ->assertOk()
-        ->assertSee($recording->uuid);
+        ->assertSee('note '.$recording->getKey());
 
-    $this->get('/recordings-test/notes/'.$recording->getAttribute($other))
+    $this->get(URL::route('recordings-test.notes.show', $recording->getAttribute($other)))
         ->assertNotFound();
 })
     ->with([
-        'uuid' => ['uuid', 'id'],
-        'sqid' => ['sqid', 'id'],
-        'id' => ['id', 'uuid'],
+        'uuid' => [UuidIdentifier::class, 'id'],
+        'ulid' => [UlidIdentifier::class, 'id'],
+        'sqid' => [SqidIdentifier::class, 'id'],
+        'key' => [KeyIdentifier::class, 'sqid'],
     ]);
 
-test('the sqid is shown in arrays only when it is the identifier', function (): void {
-    Config::set('haztakki-recordings.identifier', 'sqid');
+it('shows the sqid in arrays only when it is the identifier', function (): void {
+    Config::set('haztakki-recordings.identifier', SqidIdentifier::class);
 
     $recording = recordNote();
 
@@ -87,7 +114,7 @@ test('the sqid is shown in arrays only when it is the identifier', function (): 
         ->and($recording->identifier())->toBe($recording->sqid);
 });
 
-test('identifiers turn back into keys, whichever is configured', function (string $identifier): void {
+it('turns identifiers back into keys, whichever is configured', function (string $identifier): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $first = recordNote('First');
@@ -99,27 +126,31 @@ test('identifiers turn back into keys, whichever is configured', function (strin
 
     expect($keys)->toBe([$first->getKey(), $second->getKey()]);
 })
-    ->with(['id', 'uuid', 'sqid']);
+    ->with([KeyIdentifier::class, UuidIdentifier::class, UlidIdentifier::class, SqidIdentifier::class]);
 
-test('history entries use the configured identifier too', function (string $identifier): void {
+it('uses the configured identifier for history entries too', function (string $identifier): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $entry = latestHistoryEntryOf(recordNote());
 
-    expect($entry->uuid)->toBeUuid()
-        ->and($entry->getRouteKey())->toBe($entry->identifier())
+    expect($entry->getRouteKey())->toBe($entry->identifier())
         ->and(RecordingEvent::keysFromIdentifiers([$entry->identifier()]))->toBe([$entry->getKey()]);
 })
-    ->with(['id', 'uuid', 'sqid']);
+    ->with([KeyIdentifier::class, UuidIdentifier::class, UlidIdentifier::class, SqidIdentifier::class]);
 
-test('an unknown identifier is refused', function (): void {
-    Config::set('haztakki-recordings.identifier', 'slug');
+it('refuses an identifier that is not an Identifier class', function (mixed $identifier): void {
+    Config::set('haztakki-recordings.identifier', $identifier);
 
     recordNote()->identifier();
 })
-    ->throws(LogicException::class, 'must be id, uuid or sqid');
+    ->with([
+        'a name from before identifier classes' => ['uuid'],
+        'a class that is not an identifier' => [Recording::class],
+        'an unknown name' => ['slug'],
+    ])
+    ->throws(LogicException::class, 'must be a class that implements');
 
-test('the exists rule takes the configured identifier, and nothing else', function (string $identifier, string $other): void {
+it('accepts the configured identifier, and nothing else, in the exists rule', function (string $identifier, string $other): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $recording = recordNote();
@@ -135,7 +166,8 @@ test('the exists rule takes the configured identifier, and nothing else', functi
         ->and($passes(['not', 'a', 'value']))->toBeFalse();
 })
     ->with([
-        'uuid' => ['uuid', 'id'],
-        'sqid' => ['sqid', 'uuid'],
-        'id' => ['id', 'uuid'],
+        'uuid' => [UuidIdentifier::class, 'id'],
+        'ulid' => [UlidIdentifier::class, 'id'],
+        'sqid' => [SqidIdentifier::class, 'id'],
+        'key' => [KeyIdentifier::class, 'sqid'],
     ]);

@@ -1,0 +1,31 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Recordings\Identifiers;
+
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Str;
+
+class UlidIdentifier extends ColumnIdentifier
+{
+    public function defineColumn(Blueprint $table): void
+    {
+        $table->ulid($this->column())->unique();
+    }
+
+    protected function column(): string
+    {
+        return 'ulid';
+    }
+
+    protected function generate(): string
+    {
+        return (string) Str::ulid();
+    }
+
+    protected function isValid(string $identifier): bool
+    {
+        return Str::isUlid($identifier);
+    }
+}

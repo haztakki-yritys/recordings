@@ -8,7 +8,7 @@ beforeEach(function (): void {
     signIn();
 });
 
-test('nested event details add to the outer ones and each set ends with its callback', function (): void {
+it('adds nested event details to the outer ones, and ends each set with its callback', function (): void {
     $recording = recordNote();
 
     recordingService()->withEventDetails([
@@ -45,7 +45,7 @@ test('nested event details add to the outer ones and each set ends with its call
         ->and($payloads[3])->not->toHaveKey('source');
 });
 
-test('event details never replace what the package records', function (): void {
+it('never lets event details replace what the package records', function (): void {
     $recording = recordNote();
 
     recordingService()->withEventDetails([
@@ -53,7 +53,11 @@ test('event details never replace what the package records', function (): void {
         'source' => 'import',
     ], fn () => recordingService()->archive($recording));
 
-    expect($recording->events()->latest('id')->first()->payload)->toMatchArray([
+    $latest = $recording->events()
+        ->latest('id')
+        ->first();
+
+    expect($latest->payload)->toMatchArray([
         'status' => [
             'from' => 'active',
             'to' => 'archived',

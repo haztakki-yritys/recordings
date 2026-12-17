@@ -14,6 +14,7 @@ use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tenancy\Tenancy;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\App;
@@ -21,7 +22,6 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 class RecycleBinService
@@ -55,10 +55,6 @@ class RecycleBinService
         return $this->types;
     }
 
-    /**
-     * True when items are archived but no types are registered, usually
-     * because they're registered somewhere the console never boots.
-     */
     public function missesRegisteredTypes(): bool
     {
         return $this->types === [] && Recordings::recordings()
@@ -68,9 +64,6 @@ class RecycleBinService
     }
 
     /**
-     * Items archived on their own, not along with an archived parent, which
-     * come back only with that parent.
-     *
      * @return Builder<Recording>
      */
     public function archivedRoots(): Builder
@@ -80,7 +73,7 @@ class RecycleBinService
             ->whereIn(Recordings::recordingsColumn('recordable_type'), array_keys($this->types))
             ->whereColumn(Recordings::recordingsColumn('archived_root_id'), Recordings::recordingsColumn('id'))
             ->where(fn (Builder $query): Builder => $query->whereNull(Recordings::recordingsColumn('parent_id'))
-                ->orWhereExists(fn (QueryBuilder $parents): QueryBuilder => $this->activeParents($parents)))
+                ->orWhereExists(fn (QueryBuilder $parents): QueryBuilder => $this->parentsWithStatus($parents, RecordingStatus::Active)))
             ->addSelect(['archived_by_id' => $this->archivedBy()]);
     }
 
@@ -96,10 +89,8 @@ class RecycleBinService
         return $query;
     }
 
-    /**
-     * With no current tenant, as in a scheduled command, any tenant's item
-     * may be checked. With one set, only that tenant's items are visible.
-     */
+    // With no current tenant, as in a scheduled command, an item of any tenant
+    // may be checked. With one set, only that tenant's items are visible.
     public function isVisibleTo(Model $user, Recording $recording): bool
     {
         $currentKey = $this->tenancy->currentKey();
@@ -124,33 +115,29 @@ class RecycleBinService
     }
 
     /**
-     * @param  list<int|string>  $identifiers
+     * @param  iterable<Recording>  $recordings
      */
-    public function restore(Model $user, array $identifiers): int
+    public function restore(iterable $recordings): int
     {
-        return $this->eachAllowed($user, $identifiers, 'restore', function (Recording $recording): void {
+        return $this->changeEachInRecycleBin($recordings, function (Recording $recording): void {
             $this->recordingService->restore($recording);
         });
     }
 
     /**
-     * @param  list<int|string>  $identifiers
+     * @param  iterable<Recording>  $recordings
      */
-    public function deleteForever(Model $user, array $identifiers, ?string $reason = null): int
+    public function deleteForever(iterable $recordings, ?string $reason = null): int
     {
         $retentionByTenant = [];
 
-        return $this->eachAllowed($user, $identifiers, 'forceDelete', function (Recording $recording) use ($reason, &$retentionByTenant): void {
+        return $this->changeEachInRecycleBin($recordings, function (Recording $recording) use ($reason, &$retentionByTenant): void {
             $retentionInDays = $retentionByTenant[(string) $recording->tenantKey()] ??= $this->retention()->discardedRetentionInDays($this->tenantOf($recording));
 
             $this->discard($recording, $retentionInDays, $reason);
         });
     }
 
-    /**
-     * Deletes archived items forever once they have waited out the archived
-     * retention period, as the app itself rather than as anyone.
-     */
     public function discardExpiredArchived(bool $dryRun = false): int
     {
         return $this->forEachTenant(function (?Model $tenant) use ($dryRun): int {
@@ -179,11 +166,9 @@ class RecycleBinService
         ));
     }
 
-    /**
-     * With no retention the rows go at once, in the same transaction, so a
-     * failed purge, such as one blocked by a foreign key, leaves the item
-     * in the Recycle Bin and reloads the recording to show it is there.
-     */
+    // With no retention the rows go at once and in the same transaction, so a
+    // failed purge, such as one blocked by a foreign key, leaves the item
+    // in the Recycle Bin and reloads the recording to show it there.
     protected function discard(Recording $recording, int $retentionInDays, ?string $reason = null): void
     {
         if ($retentionInDays > 0) {
@@ -206,29 +191,38 @@ class RecycleBinService
     }
 
     /**
-     * @param  list<int|string>  $identifiers
-     * @param  'restore'|'forceDelete'  $ability
+     * @param  iterable<Recording>  $recordings
      * @param  Closure(Recording): void  $change
      */
-    protected function eachAllowed(Model $user, array $identifiers, string $ability, Closure $change): int
+    protected function changeEachInRecycleBin(iterable $recordings, Closure $change): int
     {
         $changed = 0;
 
-        $recordings = $this->archivedRootsVisibleTo($user)
-            ->whereKey(Recordings::recordingModel()::keysFromIdentifiers($identifiers))
-            ->get();
-
-        foreach ($recordings as $recording) {
-            if (Gate::forUser($user)->denies($ability, $recording)) {
-                continue;
-            }
-
-            if ($this->changeSafely($user, $recording, $change)) {
+        foreach ($this->stillInRecycleBin($recordings) as $recording) {
+            if ($this->changeSafely($recording, $change)) {
                 $changed++;
             }
         }
 
         return $changed;
+    }
+
+    /**
+     * @param  iterable<Recording>  $recordings
+     * @return EloquentCollection<int, Recording>
+     */
+    protected function stillInRecycleBin(iterable $recordings): EloquentCollection
+    {
+        $keys = [];
+
+        foreach ($recordings as $recording) {
+            $keys[] = $recording->getKey();
+        }
+
+        // Someone else may have restored or deleted an item a moment ago.
+        return $this->archivedRoots()
+            ->whereKey($keys)
+            ->get();
     }
 
     /**
@@ -252,14 +246,10 @@ class RecycleBinService
             ->when($tenant !== null, fn (Builder $query): Builder => $query->whereTenant($tenant))
             ->where(Recordings::recordingsColumn('status'), RecordingStatus::Discarded)
             ->where(Recordings::recordingsColumn('discarded_at'), '<=', Date::now()->subDays($days))
-            ->whereNotExists(fn (QueryBuilder $parents): QueryBuilder => $parents->from(Recordings::recordingsTable(), 'parents')
-                ->whereColumn('parents.id', Recordings::recordingsColumn('parent_id'))
-                ->where('parents.status', RecordingStatus::Discarded->value));
+            ->whereNotExists(fn (QueryBuilder $parents): QueryBuilder => $this->parentsWithStatus($parents, RecordingStatus::Discarded));
     }
 
-    /**
-     * Resolved on each use, so a binding or config change applies at once.
-     */
+    // Resolved on each use, so a binding or configuration change applies at once.
     protected function visibility(): DecidesRecycleBinVisibility
     {
         return App::make(DecidesRecycleBinVisibility::class);
@@ -270,26 +260,22 @@ class RecycleBinService
         return App::make(DecidesRecycleBinRetention::class);
     }
 
-    private function activeParents(QueryBuilder $parents): QueryBuilder
+    private function parentsWithStatus(QueryBuilder $parents, RecordingStatus $status): QueryBuilder
     {
         return $parents->from(Recordings::recordingsTable(), 'parents')
             ->whereColumn('parents.id', Recordings::recordingsColumn('parent_id'))
-            ->where('parents.status', RecordingStatus::Active->value);
+            ->where('parents.status', $status->value);
     }
 
+    // Skips an item that cannot change, such as one restored by someone else a
+    // moment ago or one whose purge failed, rather than failing the batch.
     /**
-     * Skips an item that cannot change, such as one restored by someone else
-     * a moment ago or one whose purge failed, rather than failing the whole
-     * batch.
-     *
      * @param  Closure(Recording): void  $change
      */
-    private function changeSafely(Model $user, Recording $recording, Closure $change): bool
+    private function changeSafely(Recording $recording, Closure $change): bool
     {
         try {
-            $this->recordingService->recordAs($user, function () use ($change, $recording): void {
-                $change($recording);
-            });
+            $change($recording);
         } catch (Throwable $exception) {
             Exceptions::report($exception);
 

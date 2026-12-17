@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Haztakki\Recordings\Identifiers\ColumnIdentifier;
 use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tenancy\Tenancy;
 use Illuminate\Database\Migrations\Migration;
@@ -9,20 +10,19 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * recordable_type and recordable_id are written by hand rather than with
- * morphs(), because the unique index below already covers what its plain
- * index would.
- */
 return new class extends Migration
 {
     public function up(): void
     {
         $tenancy = App::make(Tenancy::class);
+        $identifier = Recordings::identifier();
 
-        Schema::create(Recordings::recordingsTable(), function (Blueprint $table) use ($tenancy): void {
+        Schema::create(Recordings::recordingsTable(), function (Blueprint $table) use ($tenancy, $identifier): void {
             $table->id();
-            $table->uuid('uuid')->unique();
+
+            if ($identifier instanceof ColumnIdentifier) {
+                $identifier->defineColumn($table);
+            }
 
             if ($tenancy->isEnabled()) {
                 $table->foreignIdFor($tenancy->modelClass(), $tenancy->column())->constrained()->restrictOnDelete();
@@ -32,12 +32,17 @@ return new class extends Migration
             $table->foreignId('parent_id')->nullable()->constrained(Recordings::recordingsTable())->restrictOnDelete();
             $table->foreignId('root_id')->nullable()->constrained(Recordings::recordingsTable())->restrictOnDelete();
             $table->foreignId('archived_root_id')->nullable()->constrained(Recordings::recordingsTable())->restrictOnDelete();
+
+            // Written by hand rather than with morphs(), as the unique
+            // index below already covers what its plain index would.
             $table->string('recordable_type');
             $table->unsignedBigInteger('recordable_id');
+
             $table->string('status');
             $table->timestamp('archived_at')->nullable();
             $table->timestamp('discarded_at')->nullable();
             $table->unsignedInteger('position')->default(0);
+
             $table->timestamps();
 
             $table->unique([

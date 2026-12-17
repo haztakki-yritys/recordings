@@ -3,22 +3,14 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
+use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
 
 beforeEach(function (): void {
     signIn();
 });
 
-function takeParentOutOfUse(Recording $parent, string $state): void
-{
-    recordingService()->archive($parent);
-
-    if ($state === 'discarded') {
-        recordingService()->discard($parent);
-    }
-}
-
-test('new children are added to the end of their parent', function (): void {
+it('adds new children to the end of their parent', function (): void {
     $parent = recordNote('Parent');
 
     $first = recordNote('First', $parent);
@@ -28,7 +20,7 @@ test('new children are added to the end of their parent', function (): void {
         ->and($second->position)->toBe(1);
 });
 
-test('top-level recordings are added to the end', function (): void {
+it('adds top-level recordings to the end', function (): void {
     $first = recordNote('First');
     $second = recordNote('Second');
 
@@ -36,7 +28,7 @@ test('top-level recordings are added to the end', function (): void {
         ->and($second->position)->toBe(1);
 });
 
-test('a child and its parent reach each other through their relations', function (): void {
+it('lets a child and its parent reach each other through their relations', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -44,7 +36,7 @@ test('a child and its parent reach each other through their relations', function
         ->and($parent->children->modelKeys())->toBe([$child->getKey()]);
 });
 
-test('the tree scope finds everything under a root', function (): void {
+it('finds everything under a root with the tree scope', function (): void {
     $root = recordNote('Root');
     $child = recordNote('Child', $root);
     $grandchild = recordNote('Grandchild', $child);
@@ -61,7 +53,7 @@ test('the tree scope finds everything under a root', function (): void {
         ->and($inTree)->toBe([$child->getKey(), $grandchild->getKey()]);
 });
 
-test('moving a recording puts it last under its new parent and records where it came from', function (): void {
+it('puts a moved recording last under its new parent, and records where it came from', function (): void {
     $from = recordNote('From');
     $to = recordNote('To');
 
@@ -87,7 +79,7 @@ test('moving a recording puts it last under its new parent and records where it 
         ]);
 });
 
-test('a recording can move to the top level', function (): void {
+it('moves a recording to the top level', function (): void {
     $child = recordNote('Moving', recordNote('From'));
 
     recordingService()->move($child, null);
@@ -95,7 +87,7 @@ test('a recording can move to the top level', function (): void {
     expect(freshRecording($child)->parent_id)->toBeNull();
 });
 
-test('a branch moved to the top level becomes the root of its own tree', function (): void {
+it('makes a branch moved to the top level the root of its own tree', function (): void {
     $child = recordNote('Moving', recordNote('From'));
     $grandchild = recordNote('Grandchild', $child);
 
@@ -105,7 +97,7 @@ test('a branch moved to the top level becomes the root of its own tree', functio
         ->and(freshRecording($grandchild)->root_id)->toBe($child->getKey());
 });
 
-test('moving a recording to the parent it already has writes nothing', function (): void {
+it('writes nothing when a recording moves to the parent it already has', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Staying', $parent);
 
@@ -114,14 +106,14 @@ test('moving a recording to the parent it already has writes nothing', function 
     expect(actionsInHistoryOf($child))->toBe([RecordingAction::Created]);
 });
 
-test('a recording cannot move into itself', function (): void {
+it('refuses to move a recording into itself', function (): void {
     $recording = recordNote();
 
     recordingService()->move($recording, $recording);
 })
     ->throws(LogicException::class, 'cannot move into itself or anything inside it');
 
-test('a loop already in the tree fails clearly instead of hanging', function (): void {
+it('fails clearly instead of hanging on a loop already in the tree', function (): void {
     $first = recordNote('First');
     $second = recordNote('Second');
 
@@ -141,10 +133,10 @@ test('a loop already in the tree fails clearly instead of hanging', function ():
 })
     ->throws(LogicException::class, 'loops back on itself');
 
-test('nothing can be added to or moved under an archived or discarded parent', function (string $state, string $change): void {
+it('refuses to add or move anything under an archived or discarded parent', function (RecordingStatus $status, string $change): void {
     $parent = recordNote('Parent');
 
-    takeParentOutOfUse($parent, $state);
+    archiveOrDiscard($parent, $status);
 
     match ($change) {
         'record' => recordNote('Too late', $parent),
@@ -152,8 +144,8 @@ test('nothing can be added to or moved under an archived or discarded parent', f
     };
 })
     ->with([
-        'archived',
-        'discarded',
+        'archived' => [RecordingStatus::Archived],
+        'discarded' => [RecordingStatus::Discarded],
     ])
     ->with([
         'record',
@@ -161,7 +153,7 @@ test('nothing can be added to or moved under an archived or discarded parent', f
     ])
     ->throws(LogicException::class, 'Nothing can be added to or moved into an archived or discarded recording');
 
-test('a parent archived after it was loaded is still refused', function (string $change): void {
+it('still refuses a parent archived after it was loaded', function (string $change): void {
     $parent = recordNote('Parent');
 
     $loadedEarlier = Recording::query()

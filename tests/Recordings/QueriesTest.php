@@ -18,7 +18,8 @@ beforeEach(function (): void {
  */
 function noteNamesFrom(Builder $query): array
 {
-    return $query->with('recordable')
+    return $query
+        ->with('recordable')
         ->orderBy('id')
         ->get()
         ->map(fn (Recording $recording): string => $recording->recordableAs(Note::class)->name)
@@ -26,7 +27,7 @@ function noteNamesFrom(Builder $query): array
         ->all();
 }
 
-test('archived and discarded recordings are hidden unless asked for', function (): void {
+it('hides archived and discarded recordings unless asked for', function (): void {
     recordNote('Active');
 
     recordingService()->archive(recordNote('Archived'));
@@ -45,7 +46,7 @@ test('archived and discarded recordings are hidden unless asked for', function (
             ->onlyDiscarded()))->toBe(['Discarded']);
 });
 
-test('a typed query returns only recordings of that type', function (): void {
+it('returns only recordings of the type a query asks for', function (): void {
     recordNote('First');
 
     recordingService()->record(new Tag([
@@ -58,7 +59,7 @@ test('a typed query returns only recordings of that type', function (): void {
         ->ofType(Note::class)))->toBe(['First', 'Second']);
 });
 
-test('content is filtered through the current version only', function (): void {
+it('filters content through the current version only', function (): void {
     $alwaysMatching = recordNote('Match');
 
     $revisedIntoMatch = recordNote('Other');
@@ -82,7 +83,7 @@ test('content is filtered through the current version only', function (): void {
     expect($matchingKeys)->toBe([$alwaysMatching->getKey(), $revisedIntoMatch->getKey()]);
 });
 
-test('a list with its content and child counts takes two queries', function (): void {
+it('loads a list with its content and child counts in two queries', function (): void {
     foreach (range(1, 10) as $number) {
         $tag = recordingService()->record(new Tag([
             'name' => 'Tag '.$number,

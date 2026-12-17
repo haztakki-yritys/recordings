@@ -13,15 +13,6 @@ beforeEach(function (): void {
     $this->user = signIn();
 });
 
-function archiveOrDiscard(Recording $recording, string $state): void
-{
-    recordingService()->archive($recording);
-
-    if ($state === 'discarded') {
-        recordingService()->discard($recording);
-    }
-}
-
 function forceStatusOf(Recording $recording, RecordingStatus $status): void
 {
     Recording::query()
@@ -34,7 +25,7 @@ function forceStatusOf(Recording $recording, RecordingStatus $status): void
     $recording->refresh();
 }
 
-test("an archived parent and an archived item's recording can still be reached", function (): void {
+it("still reaches an archived parent and an archived item's recording", function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -44,12 +35,12 @@ test("an archived parent and an archived item's recording can still be reached",
         ->and(noteOf($parent)->recording?->is($parent))->toBeTrue();
 });
 
-test('archived and discarded recordings cannot change', function (string $state, string $change): void {
+it('refuses to change an archived or discarded recording', function (RecordingStatus $status, string $change): void {
     $other = recordNote('Somewhere else');
     $recording = recordNote();
     $created = latestHistoryEntryOf($recording);
 
-    archiveOrDiscard($recording, $state);
+    archiveOrDiscard($recording, $status);
 
     match ($change) {
         'revise' => recordingService()->revise($recording, [
@@ -60,8 +51,8 @@ test('archived and discarded recordings cannot change', function (string $state,
     };
 })
     ->with([
-        'archived',
-        'discarded',
+        'archived' => [RecordingStatus::Archived],
+        'discarded' => [RecordingStatus::Discarded],
     ])
     ->with([
         'revise',
@@ -70,7 +61,7 @@ test('archived and discarded recordings cannot change', function (string $state,
     ])
     ->throws(LogicException::class, 'recordings cannot change');
 
-test('archiving writes one history entry for the whole group', function (): void {
+it('writes one history entry for a whole archived group', function (): void {
     Date::setTestNow('2026-11-20 15:00:00');
 
     $parent = recordNote('Parent');
@@ -97,7 +88,7 @@ test('archiving writes one history entry for the whole group', function (): void
         ->and($entryCount)->toBe(3);
 });
 
-test('an item archived earlier keeps its own group and stays archived when its parent is restored', function (): void {
+it('keeps an item archived earlier in its own group, and archived when its parent is restored', function (): void {
     $parent = recordNote('Parent');
     $kept = recordNote('Kept', $parent);
     $archivedEarlier = recordNote('Archived on its own', $parent);
@@ -115,7 +106,7 @@ test('an item archived earlier keeps its own group and stays archived when its p
         ->and(statusOf($archivedEarlier))->toBe(RecordingStatus::Archived);
 });
 
-test('restoring clears the group and records the change', function (): void {
+it('clears the group and records the change when restoring', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -136,20 +127,20 @@ test('restoring clears the group and records the change', function (): void {
         ]);
 });
 
-test('an archived or discarded recording cannot be archived again', function (string $state): void {
+it('refuses to archive an archived or discarded recording again', function (RecordingStatus $status): void {
     $recording = recordNote();
 
-    archiveOrDiscard($recording, $state);
+    archiveOrDiscard($recording, $status);
 
     recordingService()->archive($recording);
 })
     ->with([
-        'archived',
-        'discarded',
+        'archived' => [RecordingStatus::Archived],
+        'discarded' => [RecordingStatus::Discarded],
     ])
     ->throws(LogicException::class, 'recordings cannot change');
 
-test('only archived recordings can be restored or discarded', function (string $change): void {
+it('restores or discards only archived recordings', function (string $change): void {
     $recording = recordNote();
 
     match ($change) {
@@ -163,7 +154,7 @@ test('only archived recordings can be restored or discarded', function (string $
     ])
     ->throws(LogicException::class, 'Only archived recordings can be restored or discarded');
 
-test('a child archived with its parent cannot be discarded on its own', function (): void {
+it('refuses to discard a child archived with its parent on its own', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -173,7 +164,7 @@ test('a child archived with its parent cannot be discarded on its own', function
 })
     ->throws(LogicException::class, 'archived along with another one');
 
-test('an item cannot be restored while the item it belongs to is archived', function (): void {
+it('refuses to restore an item while the item it belongs to is archived', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Archived on its own', $parent);
 
@@ -184,7 +175,7 @@ test('an item cannot be restored while the item it belongs to is archived', func
 })
     ->throws(LogicException::class, 'Restore the item this one belongs to first');
 
-test('discarding moves the whole archived group to discarded with a reason', function (): void {
+it('moves a whole archived group to discarded with a reason', function (): void {
     Date::setTestNow('2026-11-20 16:00:00');
 
     $parent = recordNote('Parent');
@@ -214,7 +205,7 @@ test('discarding moves the whole archived group to discarded with a reason', fun
         ]);
 });
 
-test('recovering a discarded group puts it back in the archive instead of making it active', function (): void {
+it('puts a recovered group back in the archive instead of making it active', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -237,7 +228,7 @@ test('recovering a discarded group puts it back in the archive instead of making
         ]);
 });
 
-test('only discarded recordings can be recovered', function (): void {
+it('recovers only discarded recordings', function (): void {
     $recording = recordNote();
 
     recordingService()->archive($recording);
@@ -246,7 +237,7 @@ test('only discarded recordings can be recovered', function (): void {
 })
     ->throws(LogicException::class, 'Only discarded recordings can be recovered');
 
-test('archiving reaches every level of the tree and an item archived earlier keeps its own children', function (): void {
+it('archives every level of the tree, and lets an item archived earlier keep its own children', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
     $grandchild = recordNote('Grandchild', $child);
@@ -262,7 +253,7 @@ test('archiving reaches every level of the tree and an item archived earlier kee
         ->and(freshRecording($separateGrandchild)->archived_root_id)->toBe($separate->getKey());
 });
 
-test('discarding takes groups archived inside it along and recovering returns them to their own groups', function (): void {
+it('discards the groups archived inside a group along with it, and recovers them into their own groups', function (): void {
     $parent = recordNote('Parent');
     $separate = recordNote('Archived on its own', $parent);
     $separateGrandchild = recordNote('Separate grandchild', $separate);
@@ -290,7 +281,7 @@ test('discarding takes groups archived inside it along and recovering returns th
         ->and(freshRecording($separateGrandchild)->discarded_at)->toBeNull();
 });
 
-test('the archive date survives discarding and recovery and restoring clears it', function (): void {
+it('keeps the archive date through discarding and recovery, and clears it on restoring', function (): void {
     $recording = recordNote();
 
     Date::setTestNow('2026-11-20 09:00:00');
@@ -313,7 +304,7 @@ test('the archive date survives discarding and recovery and restoring clears it'
     expect($recording->archived_at)->toBeNull();
 });
 
-test('every status change is recorded as the person who made it', function (): void {
+it('records every status change as the person who made it', function (): void {
     $recording = recordNote();
 
     recordingService()->archive($recording);
@@ -330,7 +321,7 @@ test('every status change is recorded as the person who made it', function (): v
     expect($creatorKeys)->toBe([$this->user->getKey()]);
 });
 
-test('a recording loaded as part of a list keeps its loaded content after archiving', function (): void {
+it('keeps the loaded content of a recording from a list after archiving it', function (): void {
     recordNote('First');
     recordNote('Second');
 
@@ -346,10 +337,10 @@ test('a recording loaded as part of a list keeps its loaded content after archiv
         ->and($listed->isArchived())->toBeTrue();
 });
 
-test('a discarded recording must be recovered before anything else', function (string $change, string $message): void {
+it('requires a discarded recording to be recovered before anything else', function (string $change, string $message): void {
     $recording = recordNote();
 
-    archiveOrDiscard($recording, 'discarded');
+    archiveOrDiscard($recording, RecordingStatus::Discarded);
 
     expect(fn () => match ($change) {
         'archive' => recordingService()->archive($recording),
@@ -363,7 +354,7 @@ test('a discarded recording must be recovered before anything else', function (s
         'discard' => ['discard', 'Discarded recordings must be recovered first'],
     ]);
 
-test('a group discarded along with its parent cannot be recovered on its own', function (): void {
+it('refuses to recover a group discarded along with its parent on its own', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Archived on its own', $parent);
 
@@ -375,7 +366,7 @@ test('a group discarded along with its parent cannot be recovered on its own', f
 })
     ->throws(LogicException::class, 'Recover the item this one belongs to first');
 
-test('an item whose parent is discarded must wait for the parent to be recovered', function (): void {
+it('makes an item whose parent is discarded wait for the parent to be recovered', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Archived on its own', $parent);
 
@@ -388,7 +379,7 @@ test('an item whose parent is discarded must wait for the parent to be recovered
 })
     ->throws(LogicException::class, 'Recover the item this one belongs to first');
 
-test('a member of a discarded group cannot be recovered on its own', function (): void {
+it('refuses to recover a member of a discarded group on its own', function (): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 
@@ -399,7 +390,7 @@ test('a member of a discarded group cannot be recovered on its own', function ()
 })
     ->throws(LogicException::class, 'archived along with another one');
 
-test('archiving or discarding a tree that loops back on itself fails clearly', function (string $change): void {
+it('fails clearly when archiving or discarding a tree that loops back on itself', function (string $change): void {
     $parent = recordNote('Parent');
     $child = recordNote('Child', $parent);
 

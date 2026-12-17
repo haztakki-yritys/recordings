@@ -21,7 +21,7 @@ function recordTimestampedNote(string $name): Recording
     ]));
 }
 
-test('a freshly recorded item has its position and content in memory', function (): void {
+it('holds the position and content of a freshly recorded item in memory', function (): void {
     $note = new Note([
         'name' => 'Plan',
     ]);
@@ -35,14 +35,14 @@ test('a freshly recorded item has its position and content in memory', function 
         ->and(DB::getQueryLog())->toBe([]);
 });
 
-test('only new content can be recorded', function (): void {
+it('records only new content', function (): void {
     $recording = recordNote();
 
     recordingService()->record($recording->recordableAs(Note::class));
 })
     ->throws(LogicException::class, 'Only new content can be recorded');
 
-test('a history entry knows its recording and who made it', function (): void {
+it('knows the recording of a history entry and who made it', function (): void {
     $recording = recordNote();
 
     $created = latestHistoryEntryOf($recording);
@@ -51,7 +51,7 @@ test('a history entry knows its recording and who made it', function (): void {
         ->and($created->creator?->is($this->user))->toBeTrue();
 });
 
-test('a new version is written to history with the version it replaced', function (): void {
+it('writes a new version to history with the version it replaced', function (): void {
     $recording = recordNote('Plan');
     $firstVersionKey = $recording->recordable_id;
 
@@ -65,7 +65,7 @@ test('a new version is written to history with the version it replaced', functio
         ->and($updated->recordable_id)->toBe($recording->recordable_id);
 });
 
-test('one revision can change versioned and excluded columns together', function (): void {
+it('changes versioned and excluded columns together in one revision', function (): void {
     $recording = recordNote('Plan');
     $firstVersionKey = $recording->recordable_id;
 
@@ -83,7 +83,7 @@ test('one revision can change versioned and excluded columns together', function
         ->and($firstVersion->view_count)->toBe(0);
 });
 
-test('a new version carries forward the columns excluded from history', function (): void {
+it('carries the columns excluded from history forward to a new version', function (): void {
     $recording = recordNote('Plan');
 
     recordingService()->revise($recording, [
@@ -97,7 +97,7 @@ test('a new version carries forward the columns excluded from history', function
     expect(noteOf($recording)->view_count)->toBe(3);
 });
 
-test('revising with nothing changed writes nothing', function (): void {
+it('writes nothing when a revision changes nothing', function (): void {
     $recording = recordNote('Plan');
 
     recordingService()->revise($recording, [
@@ -111,7 +111,7 @@ test('revising with nothing changed writes nothing', function (): void {
         ->and($versionCount)->toBe(1);
 });
 
-test("a revision cannot set the new version's key or creation date", function (): void {
+it("refuses to let a revision set the new version's key or creation date", function (): void {
     $recording = recordTimestampedNote('First title');
     $firstVersion = $recording->recordableAs(TimestampedNote::class);
 
@@ -128,7 +128,7 @@ test("a revision cannot set the new version's key or creation date", function ()
         ->and($latest->created_at?->year)->not->toBe(2001);
 });
 
-test('a revision from a stale copy builds on the latest version', function (): void {
+it('builds a revision from a stale copy on the latest version', function (): void {
     $recording = recordTimestampedNote('First title');
 
     $staleCopy = Recording::query()
@@ -149,7 +149,7 @@ test('a revision from a stale copy builds on the latest version', function (): v
         ->and($latest->body)->toBe('Written later');
 });
 
-test('a recording loaded with counts keeps them after a revision', function (): void {
+it('keeps the counts a recording was loaded with after a revision', function (): void {
     $first = recordNote('First');
 
     recordNote('Child', $first);
@@ -171,7 +171,7 @@ test('a recording loaded with counts keeps them after a revision', function (): 
         ->and($listed->children_count)->toBe(1);
 });
 
-test('rolling back reuses the earlier version instead of copying it', function (): void {
+it('reuses the earlier version instead of copying it when rolling back', function (): void {
     $recording = recordNote('Plan');
     $created = latestHistoryEntryOf($recording);
 
@@ -189,7 +189,7 @@ test('rolling back reuses the earlier version instead of copying it', function (
         ->and($versionCount)->toBe(2);
 });
 
-test('rolling back to the version already current writes nothing', function (): void {
+it('writes nothing when rolling back to the version already current', function (): void {
     $recording = recordNote();
 
     recordingService()->rollBackTo($recording, latestHistoryEntryOf($recording));
@@ -197,7 +197,7 @@ test('rolling back to the version already current writes nothing', function (): 
     expect(actionsInHistoryOf($recording))->toBe([RecordingAction::Created]);
 });
 
-test('rolling back keeps the current values of columns excluded from history', function (): void {
+it('keeps the current values of columns excluded from history when rolling back', function (): void {
     $recording = recordNote('Plan');
     $created = latestHistoryEntryOf($recording);
 
@@ -215,7 +215,7 @@ test('rolling back keeps the current values of columns excluded from history', f
         ->and(noteOf($recording)->view_count)->toBe(7);
 });
 
-test('a restored version is touched when it becomes current again', function (int $viewCountBeforeRollBack): void {
+it('touches a restored version when it becomes current again', function (int $viewCountBeforeRollBack): void {
     Date::setTestNow('2026-11-20 09:00:00');
 
     $recording = recordTimestampedNote('First title');
@@ -243,7 +243,7 @@ test('a restored version is touched when it becomes current again', function (in
         'excluded columns are equal' => 0,
     ]);
 
-test('a recording whose content has gone missing says so', function (): void {
+it('says so when the content of a recording has gone missing', function (): void {
     $recording = recordNote();
 
     Note::query()
@@ -254,7 +254,7 @@ test('a recording whose content has gone missing says so', function (): void {
 })
     ->throws(LogicException::class, 'has lost its content');
 
-test('asking for the wrong content type fails', function (): void {
+it('fails when asked for the wrong content type', function (): void {
     recordNote()->recordableAs(Tag::class);
 })
     ->throws(LogicException::class, 'not a ['.Tag::class.']');

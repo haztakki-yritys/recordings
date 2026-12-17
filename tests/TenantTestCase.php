@@ -6,6 +6,7 @@ namespace Haztakki\Recordings\Tests;
 
 use Haztakki\Recordings\Tests\Fixtures\CurrentTeam;
 use Haztakki\Recordings\Tests\Fixtures\Team;
+use Illuminate\Support\Facades\Config;
 
 abstract class TenantTestCase extends TestCase
 {
@@ -16,10 +17,10 @@ abstract class TenantTestCase extends TestCase
         CurrentTeam::$teamKey = null;
     }
 
-    protected function configureTenancy($app): void
+    protected function configurePackage(): void
     {
-        $app['config']->set('haztakki-recordings.tenant.model', Team::class);
-        $app['config']->set('haztakki-recordings.tenant.resolver', CurrentTeam::class);
+        Config::set('haztakki-recordings.tenant.model', Team::class);
+        Config::set('haztakki-recordings.tenant.resolver', CurrentTeam::class);
     }
 
     protected function schemaMode(): string

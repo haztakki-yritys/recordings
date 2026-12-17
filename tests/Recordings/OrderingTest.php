@@ -13,7 +13,7 @@ beforeEach(function (): void {
     signIn();
 });
 
-test('only recordings of one type under one parent can be placed together', function (): void {
+it('places together only recordings of one type under one parent', function (): void {
     $first = recordNote('First', recordNote('One parent'));
     $second = recordNote('Second', recordNote('Another parent'));
 
@@ -21,7 +21,7 @@ test('only recordings of one type under one parent can be placed together', func
 })
     ->throws(LogicException::class, 'Only recordings of one type under one parent can be placed together');
 
-test('touching a recording marks it as recently active without any history', function (): void {
+it('marks a touched recording as recently active without any history', function (): void {
     Date::setTestNow('2026-11-20 09:00:00');
 
     $recording = recordNote();
@@ -38,7 +38,7 @@ test('touching a recording marks it as recently active without any history', fun
         ->and(actionsInHistoryOf($recording))->toBe([RecordingAction::Created]);
 });
 
-test('an archived recording cannot be placed', function (): void {
+it('refuses to place an archived recording', function (): void {
     $first = recordNote('First');
     $second = recordNote('Second');
 
@@ -48,7 +48,7 @@ test('an archived recording cannot be placed', function (): void {
 })
     ->throws(LogicException::class, 'Archived recordings cannot change');
 
-test('every recording being placed must be saved first', function (): void {
+it('requires every recording being placed to be saved first', function (): void {
     $first = recordNote('First');
     $second = recordNote('Second');
 
@@ -58,7 +58,7 @@ test('every recording being placed must be saved first', function (): void {
 })
     ->throws(LogicException::class, 'unsaved changes');
 
-test('top-level positions are read under a lock when tenancy is off', function (): void {
+it('reads top-level positions under a lock when tenancy is off', function (): void {
     recordNote('Oldest');
 
     $queries = [];

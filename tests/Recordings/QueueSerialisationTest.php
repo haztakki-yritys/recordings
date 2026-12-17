@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use Haztakki\Recordings\Identifiers\KeyIdentifier;
+use Haztakki\Recordings\Identifiers\SqidIdentifier;
+use Haztakki\Recordings\Identifiers\UlidIdentifier;
+use Haztakki\Recordings\Identifiers\UuidIdentifier;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Tests\Fixtures\CarriesRecordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
@@ -11,16 +15,21 @@ beforeEach(function (): void {
     signIn();
 });
 
-test('a recording is queued by the configured identifier', function (string $identifier): void {
+it('queues a recording by the configured identifier', function (string $identifier, string $attribute): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $recording = recordNote();
 
-    expect($recording->getQueueableId())->toBe($recording->getAttribute($identifier));
+    expect($recording->getQueueableId())->toBe((string) $recording->getAttribute($attribute));
 })
-    ->with(['id', 'uuid', 'sqid']);
+    ->with([
+        'key' => [KeyIdentifier::class, 'id'],
+        'uuid' => [UuidIdentifier::class, 'uuid'],
+        'ulid' => [UlidIdentifier::class, 'ulid'],
+        'sqid' => [SqidIdentifier::class, 'sqid'],
+    ]);
 
-test('queued recordings come back whole, archived ones included', function (string $identifier): void {
+it('brings queued recordings back whole, archived ones included', function (string $identifier): void {
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $first = recordNote('First');
@@ -42,4 +51,4 @@ test('queued recordings come back whole, archived ones included', function (stri
         ->and($restored->recordings->modelKeys())->toBe([$second->getKey(), $first->getKey()])
         ->and($restored->recordings->first()->relationLoaded('recordable'))->toBeTrue();
 })
-    ->with(['id', 'uuid', 'sqid']);
+    ->with([KeyIdentifier::class, UuidIdentifier::class, UlidIdentifier::class, SqidIdentifier::class]);

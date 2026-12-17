@@ -2,19 +2,13 @@
 
 declare(strict_types=1);
 
-use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
 use Haztakki\Recordings\Rules\RecordingRules;
-use Haztakki\Recordings\Services\RecordingLinkService;
-use Haztakki\Recordings\Services\RecycleBinService;
 use Haztakki\Recordings\Tests\Fixtures\CurrentTeam;
 use Haztakki\Recordings\Tests\Fixtures\Note;
-use Haztakki\Recordings\Tests\Fixtures\NotePolicy;
 use Haztakki\Recordings\Tests\Fixtures\RetentionByTeam;
-use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Haztakki\Recordings\Tests\Fixtures\Team;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Validator;
@@ -22,23 +16,8 @@ use Illuminate\Support\Facades\Validator;
 beforeEach(function (): void {
     $this->user = signIn();
 
-    $this->firstTeam = Team::query()
-        ->create([
-            'name' => 'Helsinki',
-        ]);
-
-    $this->secondTeam = Team::query()
-        ->create([
-            'name' => 'Tallinn',
-        ]);
-
-    workIn($this->firstTeam);
+    [$this->firstTeam, $this->secondTeam] = createTeamsAndWorkInTheFirst();
 });
-
-function workIn(Team $team): void
-{
-    CurrentTeam::$teamKey = $team->getKey();
-}
 
 function recordInTeam(Team $team, string $name = 'Plan', ?Recording $parent = null): Recording
 {
@@ -47,41 +26,60 @@ function recordInTeam(Team $team, string $name = 'Plan', ?Recording $parent = nu
     return recordNote($name, $parent);
 }
 
-test('recordings and their history belong to the current tenant', function (): void {
+it('puts recordings and their history in the current tenant', function (): void {
     $recording = recordNote();
 
+    $tenant = $recording->tenant()->sole();
+
     expect($recording->tenantKey())->toBe($this->firstTeam->getKey())
-        ->and($recording->tenant()->sole()->is($this->firstTeam))->toBeTrue()
+        ->and($tenant->is($this->firstTeam))->toBeTrue()
         ->and(latestHistoryEntryOf($recording)->tenantKey())->toBe($this->firstTeam->getKey());
 });
 
-test('recording without a current tenant is refused', function (): void {
+it('refuses to record without a current tenant', function (): void {
     CurrentTeam::$teamKey = null;
 
     recordNote();
 })
     ->throws(LogicException::class, 'No current tenant is set');
 
-test('queries only see the current tenant unless asked otherwise', function (): void {
+it('limits queries to the current tenant unless asked otherwise', function (): void {
     $first = recordInTeam($this->firstTeam);
     $second = recordInTeam($this->secondTeam);
 
     workIn($this->firstTeam);
 
-    expect(Recording::query()->pluck('id')->all())->toBe([$first->getKey()])
-        ->and(RecordingEvent::query()->pluck('recording_id')->all())->toBe([$first->getKey()])
-        ->and(Recording::query()->withoutTenant()->count())->toBe(2)
-        ->and(Recording::query()->whereTenant($this->secondTeam)->pluck('id')->all())->toBe([$second->getKey()]);
+    $visibleKeys = Recording::query()
+        ->pluck('id')
+        ->all();
+
+    $visibleHistoryKeys = RecordingEvent::query()
+        ->pluck('recording_id')
+        ->all();
+
+    $countInEveryTenant = Recording::query()
+        ->withoutTenant()
+        ->count();
+
+    $secondTeamKeys = Recording::query()
+        ->whereTenant($this->secondTeam)
+        ->pluck('id')
+        ->all();
+
+    expect($visibleKeys)->toBe([$first->getKey()])
+        ->and($visibleHistoryKeys)->toBe([$first->getKey()])
+        ->and($countInEveryTenant)->toBe(2)
+        ->and($secondTeamKeys)->toBe([$second->getKey()]);
 });
 
-test('a recording cannot be created under a parent in another tenant', function (): void {
+it('refuses to create a recording under a parent in another tenant', function (): void {
     $parent = recordInTeam($this->firstTeam);
 
     recordInTeam($this->secondTeam, 'Child', $parent);
 })
     ->throws(LogicException::class, 'same tenant');
 
-test('a recording cannot move under a parent in another tenant', function (): void {
+it('refuses to move a recording under a parent in another tenant', function (): void {
     $parent = recordInTeam($this->firstTeam);
     $other = recordInTeam($this->secondTeam);
 
@@ -89,7 +87,7 @@ test('a recording cannot move under a parent in another tenant', function (): vo
 })
     ->throws(LogicException::class, 'same tenant');
 
-test('a recording from another tenant than the current one cannot change', function (Closure $change): void {
+it('refuses to change a recording from another tenant than the current one', function (Closure $change): void {
     $recording = recordInTeam($this->secondTeam);
     $parent = recordInTeam($this->secondTeam, 'Parent');
 
@@ -109,7 +107,7 @@ test('a recording from another tenant than the current one cannot change', funct
     ])
     ->throws(LogicException::class, 'belongs to another tenant than the current one');
 
-test('with no current tenant a change may reach any tenant', function (): void {
+it('lets a change reach any tenant when there is no current tenant', function (): void {
     $recording = recordInTeam($this->secondTeam);
 
     CurrentTeam::$teamKey = null;
@@ -119,35 +117,27 @@ test('with no current tenant a change may reach any tenant', function (): void {
     expect(freshRecording($recording)->isArchived())->toBeTrue();
 });
 
-test('links never reach into another tenant', function (): void {
-    App::make(RecordingLinkService::class)->define('note.tags', new RecordingLink(
-        from: Note::class,
-        to: Tag::class,
-        table: 'note_tag',
-        fromColumn: 'note_id',
-        toColumn: 'tag_id',
-    ));
+it('never reaches into another tenant with links', function (): void {
+    defineNoteTagsLink();
 
     workIn($this->secondTeam);
 
-    $tag = recordingService()->record(new Tag([
-        'name' => 'Elsewhere',
-    ]));
+    $tag = recordTag('Elsewhere');
 
     $note = recordInTeam($this->firstTeam);
 
-    App::make(RecordingLinkService::class)->sync('note.tags', $note, [$tag->getKey()]);
+    linkService()->sync('note.tags', $note, [$tag->getKey()]);
 })
     ->throws(LogicException::class, 'same tenant');
 
-test('the exists rule only accepts recordings in the current tenant', function (): void {
+it('accepts only recordings in the current tenant with the exists rule', function (): void {
     $mine = recordInTeam($this->firstTeam);
     $theirs = recordInTeam($this->secondTeam);
 
     workIn($this->firstTeam);
 
     $passes = fn (Recording $recording): bool => Validator::make(
-        ['note' => $recording->getKey()],
+        ['note' => $recording->identifier()],
         ['note' => [RecordingRules::exists(Note::class)]],
     )->passes();
 
@@ -155,59 +145,69 @@ test('the exists rule only accepts recordings in the current tenant', function (
         ->and($passes($theirs))->toBeFalse();
 });
 
-test('the Recycle Bin only lists the current tenant', function (): void {
-    $recycleBin = App::make(RecycleBinService::class);
-    $recycleBin->register(Note::class, 'Note');
+it('lists only the current tenant in the Recycle Bin', function (): void {
+    registerNotesInRecycleBin();
 
     $mine = recordInTeam($this->firstTeam);
+
     recordingService()->archive($mine);
 
     $theirs = recordInTeam($this->secondTeam);
+
     recordingService()->archive($theirs);
 
     workIn($this->firstTeam);
 
-    expect($recycleBin->archivedRootsVisibleTo($this->user)->pluck('recordings.id')->all())->toBe([$mine->getKey()]);
+    expect(keysInRecycleBinFor($this->user))->toBe([$mine->getKey()]);
 });
 
-test('the purge reads retention for each tenant', function (): void {
+it('reads retention for each tenant when purging', function (): void {
     Config::set('haztakki-recordings.recycle_bin.retention', RetentionByTeam::class);
 
     RetentionByTeam::$discardedDaysByTeam = [
         $this->firstTeam->getKey() => 7,
     ];
 
-    NotePolicy::$restorerKeys = [$this->user->getKey()];
-
-    $recycleBin = App::make(RecycleBinService::class);
-    $recycleBin->register(Note::class, 'Note');
+    $recycleBin = registerNotesInRecycleBin($this->user);
 
     $short = recordInTeam($this->firstTeam);
+
     recordingService()->archive($short);
-    $recycleBin->deleteForever($this->user, [freshRecording($short)->identifier()]);
+
+    $recycleBin->deleteForever(allowedInRecycleBin($this->user, [freshRecording($short)->identifier()], 'forceDelete'));
 
     $long = recordInTeam($this->secondTeam);
+
     recordingService()->archive($long);
-    $recycleBin->deleteForever($this->user, [freshRecording($long)->identifier()]);
+
+    $recycleBin->deleteForever(allowedInRecycleBin($this->user, [freshRecording($long)->identifier()], 'forceDelete'));
 
     Date::setTestNow(Date::now()->addDays(8));
 
     $this->artisan('recordings:purge')
         ->expectsOutput('Purged 1 item.');
 
-    expect(Recording::query()->withoutTenant()->withInactive()->pluck('id')->all())->toBe([$long->getKey()]);
+    $remainingKeys = Recording::query()
+        ->withoutTenant()
+        ->withInactive()
+        ->pluck('id')
+        ->all();
+
+    expect($remainingKeys)->toBe([$long->getKey()]);
 });
 
-test('the purge command works with no current tenant, as it does from the scheduler', function (): void {
+it('runs the purge command with no current tenant, as the scheduler does', function (): void {
     Config::set('haztakki-recordings.recycle_bin.archived_retention_in_days', 30);
     Config::set('haztakki-recordings.recycle_bin.discarded_retention_in_days', 0);
 
-    App::make(RecycleBinService::class)->register(Note::class, 'Note');
+    registerNotesInRecycleBin();
 
     $first = recordInTeam($this->firstTeam);
+
     recordingService()->archive($first);
 
     $second = recordInTeam($this->secondTeam);
+
     recordingService()->archive($second);
 
     CurrentTeam::$teamKey = null;
@@ -217,10 +217,15 @@ test('the purge command works with no current tenant, as it does from the schedu
     $this->artisan('recordings:purge')
         ->expectsOutput('Deleted 2 expired items forever.');
 
-    expect(Recording::query()->withoutTenant()->withInactive()->count())->toBe(0);
+    $remainingRecordings = Recording::query()
+        ->withoutTenant()
+        ->withInactive()
+        ->count();
+
+    expect($remainingRecordings)->toBe(0);
 });
 
-test('top-level siblings are numbered within their own tenant', function (): void {
+it('numbers top-level siblings within their own tenant', function (): void {
     $first = recordInTeam($this->firstTeam, 'First');
     $theirs = recordInTeam($this->secondTeam, 'Theirs');
     $second = recordInTeam($this->firstTeam, 'Second');
@@ -233,9 +238,10 @@ test('top-level siblings are numbered within their own tenant', function (): voi
         ->and(freshRecording($first)->position)->toBe(1);
 });
 
-test("recordings from another tenant cannot be placed alongside the current one's", function (): void {
+it("refuses to place recordings from another tenant alongside the current one's", function (): void {
     $mine = recordInTeam($this->firstTeam, 'Mine');
     $theirs = recordInTeam($this->secondTeam, 'Theirs');
+
     recordInTeam($this->secondTeam, 'Also theirs');
 
     workIn($this->firstTeam);
@@ -245,11 +251,11 @@ test("recordings from another tenant cannot be placed alongside the current one'
         ->and(freshRecording($theirs)->position)->toBe(0);
 });
 
-test("an item in another tenant's Recycle Bin is never visible", function (): void {
-    $recycleBin = App::make(RecycleBinService::class);
-    $recycleBin->register(Note::class, 'Note');
+it("never shows an item in another tenant's Recycle Bin", function (): void {
+    $recycleBin = registerNotesInRecycleBin();
 
     $theirs = recordInTeam($this->secondTeam);
+
     recordingService()->archive($theirs);
 
     workIn($this->firstTeam);
@@ -257,7 +263,7 @@ test("an item in another tenant's Recycle Bin is never visible", function (): vo
     expect($recycleBin->isVisibleTo($this->user, freshRecording($theirs)))->toBeFalse();
 });
 
-test('touching never reaches a recording in another tenant', function (): void {
+it('never touches a recording in another tenant', function (): void {
     Date::setTestNow('2026-11-20 09:00:00');
 
     $theirs = recordInTeam($this->secondTeam);
