@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 
 beforeEach(function (): void {
     $this->user = signIn();
@@ -65,7 +66,7 @@ it('finds the recordings that were unlinked from another in history', function (
     linkService()->sync('note.tags', $unlinked, [$tag->getKey()]);
     linkService()->sync('note.tags', $unlinked, []);
 
-    $unlinkedFromTag = RecordingEvent::query()
+    $unlinkedFromTag = Recordings::recordingEvents()
         ->where('action', RecordingAction::LinksChanged)
         ->where('payload->link', 'note.tags')
         ->whereJsonContains('payload->removed', $tag->getKey())

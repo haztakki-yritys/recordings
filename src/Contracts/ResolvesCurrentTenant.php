@@ -6,5 +6,5 @@ namespace Haztakki\Recordings\Contracts;
 
 interface ResolvesCurrentTenant
 {
-    public function currentTenantKey(): ?int;
+    public function currentTenantKey(): int|string|null;
 }

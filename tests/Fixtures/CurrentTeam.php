@@ -8,9 +8,9 @@ use Haztakki\Recordings\Contracts\ResolvesCurrentTenant;
 
 class CurrentTeam implements ResolvesCurrentTenant
 {
-    public static ?int $teamKey = null;
+    public static int|string|null $teamKey = null;
 
-    public function currentTenantKey(): ?int
+    public function currentTenantKey(): int|string|null
     {
         return static::$teamKey;
     }

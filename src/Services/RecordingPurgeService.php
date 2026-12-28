@@ -62,7 +62,7 @@ class RecordingPurgeService
     }
 
     /**
-     * @return list<list<int>>
+     * @return list<list<int|string>>
      */
     protected function subtreeByDepth(Recording $root): array
     {
@@ -73,7 +73,7 @@ class RecordingPurgeService
                 ->whereIn('parent_id', end($levels))
                 ->lockForUpdate()
                 ->pluck('id')
-                ->map(fn (mixed $id): int => (int) $id)
+                ->map(Recordings::key(...))
                 ->all();
 
             if ($children === []) {
@@ -86,8 +86,8 @@ class RecordingPurgeService
 
     // Read before the events that list them are deleted.
     /**
-     * @param  list<int>  $recordingIds
-     * @return array<string, list<int>>
+     * @param  list<int|string>  $recordingIds
+     * @return array<string, list<int|string>>
      */
     protected function versionsOf(array $recordingIds): array
     {
@@ -113,7 +113,7 @@ class RecordingPurgeService
     // Loaded before the rows go, so their files can be removed once the
     // database change has committed and can no longer be rolled back.
     /**
-     * @param  array<string, list<int>>  $versions
+     * @param  array<string, list<int|string>>  $versions
      * @return list<PurgesPhysicalStorage>
      */
     protected function versionsWithStoredFiles(array $versions): array
@@ -132,7 +132,7 @@ class RecordingPurgeService
     }
 
     /**
-     * @param  list<int>  $ids
+     * @param  list<int|string>  $ids
      * @return list<PurgesPhysicalStorage>
      */
     protected function storedFileVersions(string $class, array $ids): array
@@ -146,7 +146,7 @@ class RecordingPurgeService
     }
 
     /**
-     * @param  list<int>  $recordingIds
+     * @param  list<int|string>  $recordingIds
      */
     protected function detachGroupRoots(array $recordingIds): void
     {
@@ -159,7 +159,7 @@ class RecordingPurgeService
     }
 
     /**
-     * @param  list<int>  $recordingIds
+     * @param  list<int|string>  $recordingIds
      */
     protected function deleteEvents(array $recordingIds): void
     {
@@ -173,7 +173,7 @@ class RecordingPurgeService
     // InnoDB checks the parent key row by row, so the deepest level goes
     // first, and each level is deleted only once nothing points at it.
     /**
-     * @param  list<list<int>>  $levels
+     * @param  list<list<int|string>>  $levels
      */
     protected function deleteRecordingsLeafFirst(array $levels): void
     {
@@ -186,7 +186,7 @@ class RecordingPurgeService
     }
 
     /**
-     * @param  array<string, list<int>>  $versions
+     * @param  array<string, list<int|string>>  $versions
      */
     protected function deleteVersions(array $versions): void
     {
@@ -218,8 +218,8 @@ class RecordingPurgeService
     }
 
     /**
-     * @param  list<int>  $recordingIds
-     * @return array<int, list<int>>
+     * @param  list<int|string>  $recordingIds
+     * @return array<int|string, list<int|string>>
      */
     private function eventVersionsOf(array $recordingIds): array
     {
@@ -233,8 +233,8 @@ class RecordingPurgeService
 
         foreach ($events as $event) {
             foreach ([$event->recordable_id, $event->previous_recordable_id] as $versionId) {
-                if (is_numeric($versionId)) {
-                    $versions[(int) $event->recording_id][] = (int) $versionId;
+                if ($versionId !== null) {
+                    $versions[Recordings::key($event->recording_id)][] = Recordings::key($versionId);
                 }
             }
         }

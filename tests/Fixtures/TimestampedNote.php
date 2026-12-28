@@ -20,5 +20,6 @@ use Illuminate\Database\Eloquent\Model;
 #[ExcludeFromHistory(['view_count'])]
 class TimestampedNote extends Model implements Versioned
 {
+    use HasTestKey;
     use Recordable;
 }

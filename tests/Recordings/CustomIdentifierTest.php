@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Rules\RecordingRules;
 use Haztakki\Recordings\Tests\Fixtures\CarriesRecordings;
 use Haztakki\Recordings\Tests\Fixtures\CustomUlidIdentifier;
@@ -85,7 +86,7 @@ it('carries recordings in a queued job by a custom identifier, and gets them bac
 
     recordingService()->archive($second);
 
-    $listed = Recording::query()
+    $listed = Recordings::recordings()
         ->withInactive()
         ->with('recordable')
         ->whereKey([$second->getKey(), $first->getKey()])
@@ -106,11 +107,11 @@ it('carries recordings in a queued job by a custom identifier, and gets them bac
 it('turns history entries back into keys by a custom identifier', function (): void {
     $entry = latestHistoryEntryOf(recordNote());
 
-    $found = RecordingEvent::query()
+    $found = Recordings::recordingEvents()
         ->whereIdentifier($entry->ulid)
         ->sole();
 
-    expect(RecordingEvent::keysFromIdentifiers([$entry->ulid, 'nonsense', $entry->getKey()]))->toBe([$entry->getKey()])
+    expect(Recordings::recordingEventModel()::keysFromIdentifiers([$entry->ulid, 'nonsense', $entry->getKey()]))->toBe([$entry->getKey()])
         ->and($found->is($entry))->toBeTrue();
 });
 

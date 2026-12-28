@@ -6,7 +6,7 @@ use Haztakki\Recordings\Identifiers\KeyIdentifier;
 use Haztakki\Recordings\Identifiers\SqidIdentifier;
 use Haztakki\Recordings\Identifiers\UlidIdentifier;
 use Haztakki\Recordings\Identifiers\UuidIdentifier;
-use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\CarriesRecordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Support\Facades\Config;
@@ -16,6 +16,8 @@ beforeEach(function (): void {
 });
 
 it('queues a recording by the configured identifier', function (string $identifier, string $attribute): void {
+    skipWhenMadeFromIntegerKeys($identifier);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $recording = recordNote();
@@ -30,6 +32,8 @@ it('queues a recording by the configured identifier', function (string $identifi
     ]);
 
 it('brings queued recordings back whole, archived ones included', function (string $identifier): void {
+    skipWhenMadeFromIntegerKeys($identifier);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $first = recordNote('First');
@@ -37,7 +41,7 @@ it('brings queued recordings back whole, archived ones included', function (stri
 
     recordingService()->archive($second);
 
-    $listed = Recording::query()
+    $listed = Recordings::recordings()
         ->withInactive()
         ->with('recordable')
         ->whereKey([$second->getKey(), $first->getKey()])

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Rules\RecordingRules;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Support\Facades\Config;
@@ -41,7 +41,7 @@ it('runs the Recycle Bin, purge, links, and rules on the configured tables', fun
     $rulePasses = Validator::make(['note' => $note->identifier()], ['note' => [RecordingRules::exists(Note::class)]])->passes();
 
     $linkedCount = linkService()
-        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+        ->withCount('note.tags', Recordings::recordings()->ofType(Note::class), 'tags_count')
         ->value('tags_count');
 
     recordingService()->archive($note);

@@ -15,11 +15,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
 /**
- * @property int $recording_id
- * @property int|null $creator_id
+ * @property int|string $recording_id
+ * @property int|string|null $creator_id
  * @property RecordingAction $action
- * @property int|null $previous_recordable_id
- * @property int $recordable_id
+ * @property int|string|null $previous_recordable_id
+ * @property int|string $recordable_id
  * @property array<string, mixed>|null $payload
  */
 class RecordingEvent extends Model
@@ -34,12 +34,14 @@ class RecordingEvent extends Model
      */
     protected function casts(): array
     {
+        $keyType = Recordings::keyTypeOf(Recordings::recordingModel());
+
         return [
-            'recording_id' => 'integer',
-            'creator_id' => 'integer',
+            'recording_id' => $keyType,
+            'creator_id' => Recordings::keyTypeOf(Recordings::userModel()),
             'action' => RecordingAction::class,
-            'previous_recordable_id' => 'integer',
-            'recordable_id' => 'integer',
+            'previous_recordable_id' => $keyType,
+            'recordable_id' => $keyType,
             'payload' => 'array',
         ];
     }

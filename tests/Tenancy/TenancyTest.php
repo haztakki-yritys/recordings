@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Rules\RecordingRules;
+use Haztakki\Recordings\Tenancy\Tenancy;
 use Haztakki\Recordings\Tests\Fixtures\CurrentTeam;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\RetentionByTeam;
 use Haztakki\Recordings\Tests\Fixtures\Team;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Validator;
@@ -49,19 +51,19 @@ it('limits queries to the current tenant unless asked otherwise', function (): v
 
     workIn($this->firstTeam);
 
-    $visibleKeys = Recording::query()
+    $visibleKeys = Recordings::recordings()
         ->pluck('id')
         ->all();
 
-    $visibleHistoryKeys = RecordingEvent::query()
+    $visibleHistoryKeys = Recordings::recordingEvents()
         ->pluck('recording_id')
         ->all();
 
-    $countInEveryTenant = Recording::query()
+    $countInEveryTenant = Recordings::recordings()
         ->withoutTenant()
         ->count();
 
-    $secondTeamKeys = Recording::query()
+    $secondTeamKeys = Recordings::recordings()
         ->whereTenant($this->secondTeam)
         ->pluck('id')
         ->all();
@@ -187,7 +189,7 @@ it('reads retention for each tenant when purging', function (): void {
     $this->artisan('recordings:purge')
         ->expectsOutput('Purged 1 item.');
 
-    $remainingKeys = Recording::query()
+    $remainingKeys = Recordings::recordings()
         ->withoutTenant()
         ->withInactive()
         ->pluck('id')
@@ -217,7 +219,7 @@ it('runs the purge command with no current tenant, as the scheduler does', funct
     $this->artisan('recordings:purge')
         ->expectsOutput('Deleted 2 expired items forever.');
 
-    $remainingRecordings = Recording::query()
+    $remainingRecordings = Recordings::recordings()
         ->withoutTenant()
         ->withInactive()
         ->count();
@@ -276,3 +278,31 @@ it('never touches a recording in another tenant', function (): void {
 
     expect(freshRecording($theirs)->updated_at?->toDateTimeString())->toBe('2026-11-20 09:00:00');
 });
+
+it('changes recordings when the current tenant\'s key is given as text', function (): void {
+    $recording = App::make(Tenancy::class)->runAs((string) $this->firstTeam->getKey(), function (): Recording {
+        $recording = recordNote('Before');
+
+        recordNote('Child', $recording);
+
+        recordingService()->revise($recording, ['name' => 'After']);
+
+        return $recording;
+    });
+
+    CurrentTeam::$teamKey = (string) $this->firstTeam->getKey();
+
+    recordingService()->archive($recording);
+
+    expect(freshRecording($recording)->isArchived())->toBeTrue()
+        ->and(App::make(Tenancy::class)->currentKey())->toBe($this->firstTeam->getKey());
+});
+
+it('refuses a current tenant whose key can\'t be one, rather than reaching every tenant', function (): void {
+    $theirs = recordInTeam($this->secondTeam);
+
+    CurrentTeam::$teamKey = '';
+
+    recordingService()->archive($theirs);
+})
+    ->throws(LogicException::class, 'is not a key of');

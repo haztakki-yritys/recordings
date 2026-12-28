@@ -8,6 +8,7 @@ use Haztakki\Recordings\Contracts\Identifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
+use LogicException;
 use RedExplosion\Sqids\Sqids;
 use RedExplosion\Sqids\Support\Config;
 
@@ -20,6 +21,8 @@ class SqidIdentifier implements Identifier
 
     public function for(Model $model): string
     {
+        $this->ensureIntegerKey($model);
+
         return Sqids::forModel($model) ?? '';
     }
 
@@ -32,12 +35,24 @@ class SqidIdentifier implements Identifier
     {
         $model = $query->getModel();
 
+        $this->ensureIntegerKey($model);
+
         $keys = array_map(fn (mixed $identifier): ?int => is_string($identifier) ? $this->key($model, $identifier) : null, $identifiers);
 
         $query->whereKey(array_values(array_filter($keys, is_int(...))));
     }
 
-    public function assign(Model $model): void {}
+    public function assign(Model $model): void
+    {
+        $this->ensureIntegerKey($model);
+    }
+
+    protected function ensureIntegerKey(Model $model): void
+    {
+        if (! in_array($model->getKeyType(), ['int', 'integer'], true)) {
+            throw new LogicException(sprintf('SqidIdentifier is made from integer keys, and [%s] has another type. Choose another identifier, such as KeyIdentifier.', $model::class));
+        }
+    }
 
     protected function key(Model $model, string $identifier): ?int
     {

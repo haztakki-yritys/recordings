@@ -64,7 +64,7 @@ class RecordingLinkService
 
     /**
      * @param  iterable<Recording>  $from
-     * @return array<int, Collection<int, Recording>>
+     * @return array<int|string, Collection<int, Recording>>
      */
     public function linkedToEach(string $name, iterable $from): array
     {
@@ -101,12 +101,12 @@ class RecordingLinkService
     // Only links that linked() lists can be removed. Links to archived
     // recordings stay as they are, so they come back on a restore.
     /**
-     * @param  list<int>  $toKeys
+     * @param  list<int|string>  $toKeys
      */
     public function sync(string $name, Recording $from, array $toKeys): void
     {
         $link = $this->definition($name);
-        $toKeys = array_values(array_unique(array_map(intval(...), $toKeys)));
+        $toKeys = array_values(array_unique(array_map(Recordings::key(...), $toKeys)));
 
         $this->recordingService->ensureSaved($from);
         $this->ensureFromType($link, $from);
@@ -130,7 +130,7 @@ class RecordingLinkService
     }
 
     /**
-     * @param  list<int>  $recordingIds
+     * @param  list<int|string>  $recordingIds
      */
     public function forget(array $recordingIds): void
     {
@@ -161,8 +161,8 @@ class RecordingLinkService
     }
 
     /**
-     * @param  list<int>  $toKeys
-     * @return SupportCollection<int, Recording>
+     * @param  list<int|string>  $toKeys
+     * @return SupportCollection<int|string, Recording>
      */
     protected function linkedRecordings(RecordingLink $link, array $toKeys): SupportCollection
     {
@@ -171,11 +171,11 @@ class RecordingLinkService
             ->whereKey($toKeys)
             ->with('recordable')
             ->get()
-            ->keyBy(fn (Recording $recording): int => $recording->getKey());
+            ->keyBy(fn (Recording $recording): int|string => $recording->getKey());
     }
 
     /**
-     * @return list<int>
+     * @return list<int|string>
      */
     protected function linkedKeysOf(RecordingLink $link, Recording $from): array
     {
@@ -185,12 +185,12 @@ class RecordingLinkService
             ->pluck($link->toColumn)
             ->all();
 
-        return array_values(array_map(intval(...), $keys));
+        return array_values(array_map(Recordings::key(...), $keys));
     }
 
     /**
-     * @param  list<int>  $keys
-     * @return list<int>
+     * @param  list<int|string>  $keys
+     * @return list<int|string>
      */
     protected function listedAmong(RecordingLink $link, array $keys): array
     {
@@ -205,11 +205,11 @@ class RecordingLinkService
             ->pluck('id')
             ->all();
 
-        return array_values(array_map(intval(...), $listed));
+        return array_values(array_map(Recordings::key(...), $listed));
     }
 
     /**
-     * @param  list<int>  $removed
+     * @param  list<int|string>  $removed
      */
     protected function unlink(RecordingLink $link, Recording $from, array $removed): void
     {
@@ -224,7 +224,7 @@ class RecordingLinkService
     }
 
     /**
-     * @param  list<int>  $added
+     * @param  list<int|string>  $added
      */
     protected function link(RecordingLink $link, Recording $from, array $added): void
     {
@@ -232,7 +232,7 @@ class RecordingLinkService
             return;
         }
 
-        DB::table($link->table)->insert(array_map(fn (int $toKey): array => [
+        DB::table($link->table)->insert(array_map(fn (int|string $toKey): array => [
             ...$link->where,
             $link->fromColumn => $from->getKey(),
             $link->toColumn => $toKey,
@@ -259,28 +259,28 @@ class RecordingLinkService
 
     /**
      * @param  array<int, object>  $rows
-     * @return list<int>
+     * @return list<int|string>
      */
     private function toKeysIn(RecordingLink $link, array $rows): array
     {
-        return array_values(array_unique(array_map(fn (object $row): int => (int) $row->{$link->toColumn}, $rows)));
+        return array_values(array_unique(array_map(fn (object $row): int|string => Recordings::key($row->{$link->toColumn}), $rows)));
     }
 
     /**
-     * @param  list<int>  $fromKeys
+     * @param  list<int|string>  $fromKeys
      * @param  array<int, object>  $rows
-     * @param  SupportCollection<int, Recording>  $linked
-     * @return array<int, Collection<int, Recording>>
+     * @param  SupportCollection<int|string, Recording>  $linked
+     * @return array<int|string, Collection<int, Recording>>
      */
     private function groupByFrom(RecordingLink $link, array $fromKeys, array $rows, SupportCollection $linked): array
     {
         $grouped = array_fill_keys($fromKeys, []);
 
         foreach ($rows as $row) {
-            $recording = $linked->get((int) $row->{$link->toColumn});
+            $recording = $linked->get(Recordings::key($row->{$link->toColumn}));
 
             if ($recording instanceof Recording) {
-                $grouped[(int) $row->{$link->fromColumn}][] = $recording;
+                $grouped[Recordings::key($row->{$link->fromColumn})][] = $recording;
             }
         }
 
@@ -296,7 +296,7 @@ class RecordingLinkService
 
     /**
      * @param  iterable<Recording>  $recordings
-     * @return list<int>
+     * @return list<int|string>
      */
     private function keysOf(iterable $recordings): array
     {
@@ -312,7 +312,7 @@ class RecordingLinkService
     // Every linked recording must exist, hold the link's type, and belong to
     // the same tenant, so that a link never reaches into another tenant.
     /**
-     * @param  list<int>  $toKeys
+     * @param  list<int|string>  $toKeys
      */
     private function ensureLinkable(RecordingLink $link, Recording $from, array $toKeys): void
     {
@@ -325,7 +325,7 @@ class RecordingLinkService
             ->withInactive()
             ->ofType($link->to)
             ->whereKey($toKeys)
-            ->when($this->tenancy->isEnabled(), fn (Builder $query): Builder => $query->whereTenant((int) $from->tenantKey()))
+            ->when($this->tenancy->isEnabled(), fn (Builder $query): Builder => $query->whereTenant($from->tenantKey()))
             ->count();
 
         if ($linkable !== count($toKeys)) {

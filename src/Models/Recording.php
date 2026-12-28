@@ -23,16 +23,16 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use LogicException;
 
 /**
- * @property int|null $parent_id
- * @property int|null $root_id
+ * @property int|string|null $parent_id
+ * @property int|string|null $root_id
  * @property string $recordable_type
- * @property int $recordable_id
+ * @property int|string $recordable_id
  * @property RecordingStatus $status
- * @property int|null $archived_root_id
+ * @property int|string|null $archived_root_id
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $discarded_at
  * @property int $position
- * @property int|null $creator_id
+ * @property int|string|null $creator_id
  */
 #[ScopedBy(ActiveRecordingScope::class)]
 class Recording extends Model
@@ -47,16 +47,18 @@ class Recording extends Model
      */
     protected function casts(): array
     {
+        $keyType = $this->getKeyType();
+
         return [
-            'parent_id' => 'integer',
-            'root_id' => 'integer',
-            'recordable_id' => 'integer',
+            'parent_id' => $keyType,
+            'root_id' => $keyType,
+            'recordable_id' => $keyType,
             'status' => RecordingStatus::class,
-            'archived_root_id' => 'integer',
+            'archived_root_id' => $keyType,
             'archived_at' => 'immutable_datetime',
             'discarded_at' => 'immutable_datetime',
             'position' => 'integer',
-            'creator_id' => 'integer',
+            'creator_id' => Recordings::keyTypeOf(Recordings::userModel()),
         ];
     }
 
@@ -190,7 +192,7 @@ class Recording extends Model
     }
 
     /**
-     * @phpstan-assert-if-true int $this->parent_id
+     * @phpstan-assert-if-true int|string $this->parent_id
      */
     public function hasParent(): bool
     {
@@ -208,7 +210,7 @@ class Recording extends Model
             && $this->recordable_type === $recording->recordable_type;
     }
 
-    public function isRootedAt(?int $rootId): bool
+    public function isRootedAt(int|string|null $rootId): bool
     {
         return $this->root_id === $rootId;
     }
@@ -243,13 +245,13 @@ class Recording extends Model
         return $this->archiverKey() === $user->getKey();
     }
 
-    public function archiverKey(): ?int
+    public function archiverKey(): int|string|null
     {
         $archiverKey = array_key_exists('archived_by_id', $this->getAttributes())
             ? $this->getAttribute('archived_by_id')
             : $this->latestArchiverKey();
 
-        return is_numeric($archiverKey) ? (int) $archiverKey : null;
+        return Recordings::keyOf(Recordings::userModel(), $archiverKey);
     }
 
     public function isInSameTreeAs(Recording $recording): bool
@@ -265,7 +267,7 @@ class Recording extends Model
         return $this->recordable_type === (new $type)->getMorphClass();
     }
 
-    public function rootKey(): int
+    public function rootKey(): int|string
     {
         return $this->root_id ?? $this->getKey();
     }
@@ -281,7 +283,7 @@ class Recording extends Model
         $recordable = $this->recordable;
 
         if ($recordable === null) {
-            throw new LogicException(sprintf('Recording [%s] has lost its content because no [%s] row [%d] exists.', $this->identifier(), $this->recordable_type, $this->recordable_id));
+            throw new LogicException(sprintf('Recording [%s] has lost its content because no [%s] row [%s] exists.', $this->identifier(), $this->recordable_type, $this->recordable_id));
         }
 
         if (! $recordable instanceof $type) {

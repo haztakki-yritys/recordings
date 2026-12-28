@@ -15,5 +15,6 @@ use Illuminate\Database\Eloquent\Model;
 #[WithoutTimestamps]
 class Tag extends Model implements Versioned
 {
+    use HasTestKey;
     use Recordable;
 }

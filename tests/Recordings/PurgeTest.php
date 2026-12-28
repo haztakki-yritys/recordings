@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Events\RecordingsPurging;
-use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Attachment;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Support\Facades\DB;
@@ -29,12 +28,12 @@ it('removes the subtree, every version, and all history when purging', function 
 
     purge($parent);
 
-    $remainingRecordings = Recording::query()
+    $remainingRecordings = Recordings::recordings()
         ->withInactive()
         ->count();
 
     expect($remainingRecordings)->toBe(0)
-        ->and(RecordingEvent::query()->count())->toBe(0)
+        ->and(Recordings::recordingEvents()->count())->toBe(0)
         ->and(Note::query()->count())->toBe(0);
 });
 

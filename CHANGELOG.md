@@ -2,6 +2,25 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.3 (2026-12-28)
+
+### Added
+
+- `HasUlidKey`, in `Haztakki\Recordings\Concerns`, gives your own versions of `Recording` and `RecordingEvent` a ULID for their `id`, with migrations you publish and change. Keys are integers unless you do this. See [ULID keys](README.md#ulid-keys).
+- Users and tenants can have ULID keys, whichever type of key recordings have.
+- `KeyIdentifier` finds a ULID or UUID key in either case.
+
+### Changed
+
+- Methods that take or return the key of a recording, a user, or a tenant use `int|string` instead of `int`. A class that implements `ResolvesCurrentTenant` keeps working, and one that overrides a method taking a key must accept both types. An integer key given as text, such as from a request, still matches.
+- `SqidIdentifier` throws a `LogicException` for a model whose key isn't an integer.
+
+### Fixed
+
+- The `ExistingRecording` rule uses the recording model set in the configuration.
+- On a new project, `recordings` is created before `recording_events`, which points at it. The migrations had no dates, so they ran the other way round and stopped with an error.
+- `vendor:publish` offers only the migrations your application doesn't have yet, whatever date its own copies were given.
+
 ## 0.2 (2026-12-17)
 
 ### Added

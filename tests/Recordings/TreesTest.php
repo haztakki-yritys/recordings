@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
-use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 
 beforeEach(function (): void {
     signIn();
@@ -43,7 +43,7 @@ it('finds everything under a root with the tree scope', function (): void {
 
     recordNote('Elsewhere');
 
-    $inTree = Recording::query()
+    $inTree = Recordings::recordings()
         ->inTree($root)
         ->orderBy('id')
         ->pluck('id')
@@ -117,13 +117,13 @@ it('fails clearly instead of hanging on a loop already in the tree', function ()
     $first = recordNote('First');
     $second = recordNote('Second');
 
-    Recording::query()
+    Recordings::recordings()
         ->whereKey($first->getKey())
         ->update([
             'parent_id' => $second->getKey(),
         ]);
 
-    Recording::query()
+    Recordings::recordings()
         ->whereKey($second->getKey())
         ->update([
             'parent_id' => $first->getKey(),
@@ -156,7 +156,7 @@ it('refuses to add or move anything under an archived or discarded parent', func
 it('still refuses a parent archived after it was loaded', function (string $change): void {
     $parent = recordNote('Parent');
 
-    $loadedEarlier = Recording::query()
+    $loadedEarlier = Recordings::recordings()
         ->findOrFail($parent->getKey());
 
     recordingService()->archive($parent);

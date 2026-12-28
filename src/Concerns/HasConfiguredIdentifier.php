@@ -29,7 +29,7 @@ trait HasConfiguredIdentifier
 
     /**
      * @param  array<mixed>  $identifiers
-     * @return list<int>
+     * @return list<int|string>
      */
     public static function keysFromIdentifiers(array $identifiers): array
     {
@@ -37,7 +37,7 @@ trait HasConfiguredIdentifier
             ->withoutGlobalScopes()
             ->whereIdentifierIn($identifiers);
 
-        return array_values(array_map(intval(...), $query
+        return array_values(array_map(Recordings::key(...), $query
             ->pluck($query->getModel()->getQualifiedKeyName())
             ->all()));
     }

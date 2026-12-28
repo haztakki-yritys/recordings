@@ -20,5 +20,6 @@ use Illuminate\Database\Eloquent\Model;
 #[WithoutTimestamps]
 class Note extends Model implements Versioned
 {
+    use HasTestKey;
     use Recordable;
 }

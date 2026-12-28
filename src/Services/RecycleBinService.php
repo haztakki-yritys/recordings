@@ -97,7 +97,7 @@ class RecycleBinService
 
         return $this->archivedRootsVisibleTo($user)
             ->withoutTenant()
-            ->when($currentKey !== null, fn (Builder $query): Builder => $query->whereTenant((int) $currentKey))
+            ->when($currentKey !== null, fn (Builder $query): Builder => $query->whereTenant($currentKey))
             ->whereKey($recording->getKey())
             ->exists();
     }

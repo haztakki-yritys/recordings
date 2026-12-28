@@ -12,7 +12,7 @@ class RecordsNoteInJob implements ShouldQueue
 {
     use Queueable;
 
-    public static ?int $creatorKey = null;
+    public static int|string|null $creatorKey = null;
 
     public function handle(RecordingService $recordingService): void
     {

@@ -17,6 +17,11 @@ use LogicException;
 class Recordings
 {
     /**
+     * @var array<class-string<Model>, string>
+     */
+    private static array $keyTypes = [];
+
+    /**
      * @return class-string<Recording>
      */
     public static function recordingModel(): string
@@ -97,6 +102,48 @@ class Recordings
         return App::make($class);
     }
 
+    public static function hasIntegerKeys(): bool
+    {
+        return self::isInteger(self::keyTypeOf(self::recordingModel()));
+    }
+
+    // Some database drivers return numbers as strings, so every
+    // key read without a model passes through here.
+    public static function key(mixed $key): int|string
+    {
+        return self::nullableKey($key) ?? throw new LogicException('A recording key is missing.');
+    }
+
+    public static function nullableKey(mixed $key): int|string|null
+    {
+        return self::keyOf(self::recordingModel(), $key);
+    }
+
+    /**
+     * @param  class-string<Model>  $model
+     */
+    public static function keyOf(string $model, mixed $key): int|string|null
+    {
+        return self::castKey($key, self::keyTypeOf($model));
+    }
+
+    // Remembered, as making a model for every key takes far longer than reading the key.
+    /**
+     * @param  class-string<Model>  $model
+     */
+    public static function keyTypeOf(string $model): string
+    {
+        return self::$keyTypes[$model] ??= (new $model)->getKeyType();
+    }
+
+    /**
+     * @internal
+     */
+    public static function forgetKeyTypes(): void
+    {
+        self::$keyTypes = [];
+    }
+
     public static function requiresCreator(): bool
     {
         return (bool) Config::get('haztakki-recordings.require_creator', true);
@@ -110,6 +157,20 @@ class Recordings
         $attempts = Config::get('haztakki-recordings.transaction_attempts');
 
         return is_numeric($attempts) ? max(1, (int) $attempts) : 3;
+    }
+
+    private static function isInteger(string $keyType): bool
+    {
+        return in_array($keyType, ['int', 'integer'], true);
+    }
+
+    private static function castKey(mixed $key, string $keyType): int|string|null
+    {
+        if (self::isInteger($keyType)) {
+            return is_numeric($key) ? (int) $key : null;
+        }
+
+        return is_int($key) || (is_string($key) && $key !== '') ? (string) $key : null;
     }
 
     private static function tableFor(string $key): string

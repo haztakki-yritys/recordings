@@ -45,8 +45,15 @@
             "@putenv DB_CONNECTION=pgsql",
             "pest"
         ],
+        "test:ulid": [
+            "@putenv KEY_TYPE=ulid",
+            "pest"
+        ],
         "test:all": [
             "@test",
+            "@test:mysql",
+            "@test:pgsql",
+            "@test:ulid",
             "@test:mysql",
             "@test:pgsql"
         ],

@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\RecordsNoteInJob;
+use Haztakki\Recordings\Tests\Fixtures\TestKeys;
 use Illuminate\Database\Eloquent\Model;
 
 beforeEach(function (): void {
@@ -64,7 +65,7 @@ it('keeps what a person recorded when they are deleted', function (): void {
 
     $user->delete();
 
-    $entry = RecordingEvent::query()
+    $entry = Recordings::recordingEvents()
         ->where('recording_id', $recording->getKey())
         ->sole();
 
@@ -84,19 +85,22 @@ it('credits nobody through recordAsSystem inside recordAs, then hands back', fun
         ->and($byPerson->creator_id)->toBe($person->getKey());
 });
 
-it('refuses a person without an integer key as the creator', function (): void {
+it('refuses a creator whose key is of another type than the user model', function (): void {
     $person = new class extends Model
     {
         public $incrementing = false;
 
-        protected $keyType = 'string';
+        public function getKeyType(): string
+        {
+            return TestKeys::$areUlids ? 'int' : 'string';
+        }
     };
 
-    $person->setAttribute('id', 'b5d0c3e4');
+    $person->setAttribute('id', TestKeys::$areUlids ? 42 : 'b5d0c3e4');
 
     recordingService()->recordAs($person, fn (): Recording => recordNote());
 })
-    ->throws(LogicException::class, 'integer keys');
+    ->throws(LogicException::class, 'the same type of key');
 
 it('does not credit a signed-in person without recordAs', function (): void {
     signOut();

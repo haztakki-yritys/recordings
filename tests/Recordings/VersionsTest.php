@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Haztakki\Recordings\Tests\Fixtures\TimestampedNote;
@@ -131,7 +132,7 @@ it("refuses to let a revision set the new version's key or creation date", funct
 it('builds a revision from a stale copy on the latest version', function (): void {
     $recording = recordTimestampedNote('First title');
 
-    $staleCopy = Recording::query()
+    $staleCopy = Recordings::recordings()
         ->with('recordable')
         ->findOrFail($recording->getKey());
 
@@ -155,7 +156,7 @@ it('keeps the counts a recording was loaded with after a revision', function ():
     recordNote('Child', $first);
     recordNote('Second');
 
-    $listed = Recording::query()
+    $listed = Recordings::recordings()
         ->whereNull('parent_id')
         ->orderBy('id')
         ->with('recordable')

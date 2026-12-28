@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\Config;
@@ -164,7 +164,7 @@ it('reorders siblings when placing', function (): void {
 
     recordingService()->place([$third], 0);
 
-    $order = Recording::query()
+    $order = Recordings::recordings()
         ->where('parent_id', $parent->getKey())
         ->orderBy('position')
         ->pluck('id')
@@ -179,7 +179,7 @@ it('takes an archived subtree out of active queries, and brings it back on resto
 
     recordingService()->archive($parent);
 
-    $activeCount = Recording::query()
+    $activeCount = Recordings::recordings()
         ->whereKey([$parent->getKey(), $child->getKey()])
         ->count();
 
@@ -253,12 +253,12 @@ it('changes recordings and content only through the service', function (Closure 
     $change($recording);
 })
     ->with([
-        'creating a recording' => [fn () => Recording::query()->create([])],
+        'creating a recording' => [fn () => Recordings::recordings()->create([])],
         'deleting a recording' => [fn (Recording $recording) => $recording->delete()],
         'changing a recording status' => [fn (Recording $recording) => $recording->update(['status' => RecordingStatus::Archived])],
         'saving content directly' => [fn (Recording $recording) => $recording->recordableAs(Note::class)->update(['name' => 'Sneaky'])],
         'deleting content directly' => [fn (Recording $recording) => $recording->recordableAs(Note::class)->delete()],
-        'writing history directly' => [fn (Recording $recording) => RecordingEvent::query()->create(['recording_id' => $recording->getKey()])],
+        'writing history directly' => [fn (Recording $recording) => Recordings::recordingEvents()->create(['recording_id' => $recording->getKey()])],
     ])
     ->throws(LogicException::class);
 
@@ -297,7 +297,7 @@ it('marks only the entries that point at content as versions', function (): void
 
     recordingService()->archive($recording);
 
-    $versionFlags = RecordingEvent::query()
+    $versionFlags = Recordings::recordingEvents()
         ->where('recording_id', $recording->getKey())
         ->chronologically()
         ->get()

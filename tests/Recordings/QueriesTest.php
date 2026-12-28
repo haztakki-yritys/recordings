@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,12 +38,12 @@ it('hides archived and discarded recordings unless asked for', function (): void
     recordingService()->archive($discarded);
     recordingService()->discard($discarded);
 
-    expect(noteNamesFrom(Recording::query()))->toBe(['Active'])
-        ->and(noteNamesFrom(Recording::query()
+    expect(noteNamesFrom(Recordings::recordings()))->toBe(['Active'])
+        ->and(noteNamesFrom(Recordings::recordings()
             ->withInactive()))->toBe(['Active', 'Archived', 'Discarded'])
-        ->and(noteNamesFrom(Recording::query()
+        ->and(noteNamesFrom(Recordings::recordings()
             ->onlyArchived()))->toBe(['Archived'])
-        ->and(noteNamesFrom(Recording::query()
+        ->and(noteNamesFrom(Recordings::recordings()
             ->onlyDiscarded()))->toBe(['Discarded']);
 });
 
@@ -55,7 +56,7 @@ it('returns only recordings of the type a query asks for', function (): void {
 
     recordNote('Second');
 
-    expect(noteNamesFrom(Recording::query()
+    expect(noteNamesFrom(Recordings::recordings()
         ->ofType(Note::class)))->toBe(['First', 'Second']);
 });
 
@@ -74,7 +75,7 @@ it('filters content through the current version only', function (): void {
         'name' => 'Other',
     ]);
 
-    $matchingKeys = Recording::query()
+    $matchingKeys = Recordings::recordings()
         ->whereHasMorph('recordable', [Note::class], fn (Builder $query): Builder => $query->where('name', 'Match'))
         ->orderBy('id')
         ->pluck('id')
@@ -95,7 +96,7 @@ it('loads a list with its content and child counts in two queries', function ():
 
     DB::enableQueryLog();
 
-    $tags = Recording::query()
+    $tags = Recordings::recordings()
         ->ofType(Tag::class)
         ->orderBy('position')
         ->with('recordable')

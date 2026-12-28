@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\User;
 use Illuminate\Database\QueryException;
@@ -18,7 +19,7 @@ beforeEach(function (): void {
 function userWhoDoesNotExist(): User
 {
     return (new User)->forceFill([
-        'id' => 999999,
+        'id' => unusedKey(),
     ]);
 }
 
@@ -106,7 +107,7 @@ it('keeps the loaded content and parent of a listed recording after a failed cha
     recordNote('First', $parent);
     recordNote('Second', $parent);
 
-    $listed = Recording::query()
+    $listed = Recordings::recordings()
         ->where('parent_id', $parent->getKey())
         ->orderBy('id')
         ->with([

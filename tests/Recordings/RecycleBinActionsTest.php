@@ -6,6 +6,7 @@ use Haztakki\Recordings\Contracts\DecidesRecycleBinRetention;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Events\RecordingsPurging;
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\RecycleBin\ConfiguredRetention;
 use Haztakki\Recordings\Tests\Fixtures\NotePolicy;
 use Haztakki\Recordings\Tests\Fixtures\OwnArchivedItems;
@@ -80,7 +81,7 @@ it('removes only items past the retention period with the purge command', functi
         ->expectsOutput('Purged 1 item.')
         ->assertSuccessful();
 
-    $remainingKeys = Recording::query()
+    $remainingKeys = Recordings::recordings()
         ->withInactive()
         ->pluck('id')
         ->all();

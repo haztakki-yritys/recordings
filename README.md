@@ -20,7 +20,7 @@ php artisan vendor:publish --tag="haztakki-recordings-migrations"
 php artisan migrate
 ```
 
-Set the table names, the identifier, and tenancy in the configuration before you migrate. Your users, tenants, and recordable models need integer keys.
+Set the table names, the identifier, and tenancy in the configuration before you migrate. Recordings and your recordable models have integer keys, unless you change the migrations for [ULID keys](#ulid-keys). Users and tenants can have either.
 
 ## Usage
 
@@ -279,6 +279,51 @@ $recording->root;
 $recording->creator;
 ```
 
+### ULID keys
+
+The `id` of recordings and history entries is an integer. To make it a ULID, publish the migrations and change these lines in both of them before you migrate:
+
+| Change | To |
+|---|---|
+| `$table->id()` | `$table->ulid('id')`, then `$table->primary('id')` on a line of its own |
+| `$table->foreignId(…)` | `$table->foreignUlid(…)` |
+| `$table->unsignedBigInteger(…)` | `$table->ulid(…)` |
+
+Leave `foreignIdFor()` as it is, as it follows the key of your user and tenant models. The primary key needs its own line because the table points at itself, and Postgres wants the key first.
+
+Then make your own version of both models with `HasUlidKey`:
+
+```php
+use Haztakki\Recordings\Concerns\HasUlidKey;
+use Haztakki\Recordings\Models\Recording as BaseRecording;
+
+final class Recording extends BaseRecording
+{
+    use HasUlidKey;
+}
+```
+
+Do the same with `RecordingEvent`, and name both in the configuration:
+
+```php
+'models' => [
+    'recording' => App\Models\Recording::class,
+    'recording_event' => App\Models\RecordingEvent::class,
+],
+```
+
+From then on, use your own models wherever your application names them, such as in a route's type hints or a query. The package's own still expect integers, and would read a ULID as the wrong number.
+
+Use `HasUlidKey` on these two rather than Laravel's own `HasUlids`, as PHP stops with an error when both say how a model is found from a route.
+
+Every recordable model needs ULID keys too, such as with Laravel's `HasUlids` and a `$table->ulid('id')->primary()` column, and so do the columns of a [link's](#links) table. Recording a model with the other type of key throws a `LogicException`.
+
+ULIDs are written in lower case. With `KeyIdentifier`, they're also what your application shows, in either case, so the tables need no second column.
+
+History is read in the order of its keys. ULIDs made by one process always go up. Two servers whose clocks disagree could write entries for the same recording a few milliseconds out of order, so keep their clocks in step.
+
+Tables that already have rows need a migration of your own, which changes their keys and every column that points at them.
+
 ### Identifiers
 
 Recordings and history entries appear outside your application by an identifier, in route model binding, queued jobs, the Recycle Bin, and the `exists` rule. You choose what that identifier is with a class in the configuration. Set it before you migrate, because the migrations add the column a UUID or ULID is stored in.
@@ -292,11 +337,11 @@ use Haztakki\Recordings\Identifiers\UlidIdentifier;
 | Class | Looks like | Stored in |
 |---|---|---|
 | `UlidIdentifier` | `01JFX3…` | A `ulid` column. It's the default. |
-| `KeyIdentifier` | `42` | Nothing |
+| `KeyIdentifier` | `42`, or the ULID your keys are | Nothing |
 | `UuidIdentifier` | `019ae4d2-…` | A `uuid` column |
 | `SqidIdentifier` | `Lk3x9vQp` | Nothing. It's made from the `id`. |
 
-All four are in `Haztakki\Recordings\Identifiers`. The numeric `id` always stays the key inside your application.
+All four are in `Haztakki\Recordings\Identifiers`. The `id` always stays the key inside your application. `SqidIdentifier` needs integer keys, and throws a `LogicException` with ULIDs.
 
 ```php
 $recording->identifier();
@@ -459,6 +504,10 @@ See the [changelog](CHANGELOG.md).
 
 ```bash
 composer test
+
+composer test:ulid # with ULID keys
+
+composer test:all # both, on every database
 ```
 
 ## Licence

@@ -6,7 +6,6 @@ namespace Haztakki\Recordings\Rules;
 
 use Closure;
 use Haztakki\Recordings\Enums\RecordingStatus;
-use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tenancy\Tenancy;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -31,7 +30,7 @@ class ExistingRecording implements ValidationRule
 
     protected function exists(mixed $value): bool
     {
-        $keys = Recording::keysFromIdentifiers([$value]);
+        $keys = Recordings::recordingModel()::keysFromIdentifiers([$value]);
 
         // A value that can't be an identifier simply fails.
         if ($keys === []) {

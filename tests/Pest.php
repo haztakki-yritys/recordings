@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
+use Haztakki\Recordings\Identifiers\SqidIdentifier;
 use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
 use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Services\RecordingLinkService;
 use Haztakki\Recordings\Services\RecordingPurgeService;
 use Haztakki\Recordings\Services\RecordingService;
@@ -17,14 +19,17 @@ use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\NotePolicy;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Haztakki\Recordings\Tests\Fixtures\Team;
+use Haztakki\Recordings\Tests\Fixtures\TestKeys;
 use Haztakki\Recordings\Tests\Fixtures\User;
 use Haztakki\Recordings\Tests\TenantTestCase;
 use Haztakki\Recordings\Tests\TestCase;
+use Haztakki\Recordings\Tests\UlidKeyTestCase;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 
 pest()->extend(TestCase::class)
     ->in('Recordings');
@@ -34,6 +39,9 @@ pest()->extend(TenantTestCase::class)
 
 pest()->extend(CustomTablesTestCase::class)
     ->in('CustomTables');
+
+pest()->extend(UlidKeyTestCase::class)
+    ->in('UlidKeys');
 
 function recordingService(): RecordingService
 {
@@ -61,6 +69,18 @@ function createUser(string $name = 'Aino'): User
         ->create([
             'name' => $name,
         ]);
+}
+
+function unusedKey(): int|string
+{
+    return TestKeys::$areUlids ? Str::padLeft('999999', 26, '0') : 999999;
+}
+
+function skipWhenMadeFromIntegerKeys(string $identifier, string $other = ''): void
+{
+    if (TestKeys::$areUlids && ($identifier === SqidIdentifier::class || $other === 'sqid')) {
+        test()->markTestSkipped('Sqids are made from integer keys.');
+    }
 }
 
 function signIn(?User $user = null): User
@@ -113,7 +133,7 @@ function purge(Recording $recording): void
 
 function recordingExists(Recording $recording): bool
 {
-    return Recording::query()
+    return Recordings::recordings()
         ->withInactive()
         ->whereKey($recording->getKey())
         ->exists();
@@ -121,7 +141,7 @@ function recordingExists(Recording $recording): bool
 
 function freshRecording(Recording $recording): Recording
 {
-    return Recording::query()
+    return Recordings::recordings()
         ->withoutTenant()
         ->withInactive()
         ->findOrFail($recording->getKey());
@@ -181,7 +201,7 @@ function allowedInRecycleBin(User $user, array $identifiers, string $ability): C
 }
 
 /**
- * @return list<int>
+ * @return list<int|string>
  */
 function keysInRecycleBinFor(User $user): array
 {

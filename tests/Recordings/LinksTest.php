@@ -6,6 +6,7 @@ use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Links\RecordingLink;
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
 use Illuminate\Support\Facades\DB;
@@ -106,7 +107,7 @@ it('loads and counts links for many recordings at once', function (): void {
     $linked = linkService()->linkedToEach('note.tags', [$first, $second]);
 
     $counts = linkService()
-        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+        ->withCount('note.tags', Recordings::recordings()->ofType(Note::class), 'tags_count')
         ->orderBy('id')
         ->pluck('tags_count')
         ->all();
@@ -161,7 +162,7 @@ it('counts only the recordings a link lists', function (): void {
     recordingService()->archive($archived);
 
     $count = linkService()
-        ->withCount('note.tags', Recording::query()->ofType(Note::class), 'tags_count')
+        ->withCount('note.tags', Recordings::recordings()->ofType(Note::class), 'tags_count')
         ->value('tags_count');
 
     expect((int) $count)->toBe(count(tagNamesOf($note)))

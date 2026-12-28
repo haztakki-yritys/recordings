@@ -6,6 +6,7 @@ namespace Haztakki\Recordings\Tenancy;
 
 use Closure;
 use Haztakki\Recordings\Contracts\ResolvesCurrentTenant;
+use Haztakki\Recordings\Recordings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
@@ -15,7 +16,7 @@ class Tenancy
 {
     protected bool $isOverridden = false;
 
-    protected ?int $overriddenKey = null;
+    protected int|string|null $overriddenKey = null;
 
     public function isEnabled(): bool
     {
@@ -51,17 +52,23 @@ class Tenancy
         return $this->newTenant()->getForeignKey();
     }
 
-    public function currentKey(): ?int
+    public function currentKey(): int|string|null
     {
-        if (! $this->isEnabled()) {
+        $model = $this->modelClass();
+
+        if ($model === null) {
             return null;
         }
 
-        if ($this->isOverridden) {
-            return $this->overriddenKey;
+        $key = $this->isOverridden ? $this->overriddenKey : $this->resolver()->currentTenantKey();
+
+        if ($key === null) {
+            return null;
         }
 
-        return $this->resolver()->currentTenantKey();
+        // A key from a request or a session is often text, and is compared with the recording's own. One that can't be
+        // a key must never read as no tenant, which would let a change reach any of them.
+        return Recordings::keyOf($model, $key) ?? throw new LogicException(sprintf('[%s] is not a key of [%s].', $key, $model));
     }
 
     /**
@@ -70,7 +77,7 @@ class Tenancy
      * @param  Closure(): TResult  $callback
      * @return TResult
      */
-    public function runAs(?int $tenantKey, Closure $callback): mixed
+    public function runAs(int|string|null $tenantKey, Closure $callback): mixed
     {
         [$wasOverridden, $previousKey] = [$this->isOverridden, $this->overriddenKey];
 
@@ -85,7 +92,7 @@ class Tenancy
         }
     }
 
-    public function requireCurrentKey(Model $model): ?int
+    public function requireCurrentKey(Model $model): int|string|null
     {
         if (! $this->isEnabled()) {
             return null;
@@ -99,7 +106,7 @@ class Tenancy
 
     // Every change to recordings takes this lock first and holds it until
     // the transaction ends, so changes in one tenant run one at a time.
-    public function lock(?int $tenantKey): void
+    public function lock(int|string|null $tenantKey): void
     {
         if (! $this->isEnabled() || $tenantKey === null) {
             return;
@@ -114,7 +121,7 @@ class Tenancy
 
     // With a current tenant set, a change must stay inside it. With none
     // set, as in a scheduled command, the change may reach any tenant.
-    public function ensureCurrentAllows(?int $tenantKey, string $message): void
+    public function ensureCurrentAllows(int|string|null $tenantKey, string $message): void
     {
         $currentKey = $this->currentKey();
 
@@ -123,7 +130,7 @@ class Tenancy
         }
     }
 
-    public function ensureSameTenant(?int $firstKey, ?int $secondKey, string $message): void
+    public function ensureSameTenant(int|string|null $firstKey, int|string|null $secondKey, string $message): void
     {
         if ($this->isEnabled() && $firstKey !== $secondKey) {
             throw new LogicException($message);

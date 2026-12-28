@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Support\Facades\Date;
 
@@ -15,7 +15,7 @@ beforeEach(function (): void {
 
 function forceStatusOf(Recording $recording, RecordingStatus $status): void
 {
-    Recording::query()
+    Recordings::recordings()
         ->withInactive()
         ->whereKey($recording->getKey())
         ->update([
@@ -71,7 +71,7 @@ it('writes one history entry for a whole archived group', function (): void {
 
     $archived = latestHistoryEntryOf($parent);
 
-    $entryCount = RecordingEvent::query()
+    $entryCount = Recordings::recordingEvents()
         ->count();
 
     expect($parent->isArchived())->toBeTrue()
@@ -186,7 +186,7 @@ it('moves a whole archived group to discarded with a reason', function (): void 
 
     $discarded = latestHistoryEntryOf($parent);
 
-    $stillArchived = Recording::query()
+    $stillArchived = Recordings::recordings()
         ->onlyArchived()
         ->count();
 
@@ -325,7 +325,7 @@ it('keeps the loaded content of a recording from a list after archiving it', fun
     recordNote('First');
     recordNote('Second');
 
-    $listed = Recording::query()
+    $listed = Recordings::recordings()
         ->orderBy('id')
         ->with('recordable')
         ->get()
@@ -398,7 +398,7 @@ it('fails clearly when archiving or discarding a tree that loops back on itself'
         recordingService()->archive($parent);
     }
 
-    Recording::query()
+    Recordings::recordings()
         ->withInactive()
         ->whereKey($parent->getKey())
         ->update([

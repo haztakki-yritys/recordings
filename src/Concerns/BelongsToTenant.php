@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Recordings\Concerns;
 
 use Haztakki\Recordings\Models\Scopes\TenantScope;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tenancy\Tenancy;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,17 +46,17 @@ trait BelongsToTenant
         return $this->belongsTo($model, $tenancy->column());
     }
 
-    public function tenantKey(): ?int
+    public function tenantKey(): int|string|null
     {
         $tenancy = App::make(Tenancy::class);
 
-        if (! $tenancy->isEnabled()) {
+        $model = $tenancy->modelClass();
+
+        if ($model === null) {
             return null;
         }
 
-        $key = $this->getAttribute($tenancy->column());
-
-        return is_numeric($key) ? (int) $key : null;
+        return Recordings::keyOf($model, $this->getAttribute($tenancy->column()));
     }
 
     /**
@@ -71,7 +72,7 @@ trait BelongsToTenant
      * @param  Builder<static>  $query
      */
     #[Scope]
-    protected function whereTenant(Builder $query, Model|int $tenant): void
+    protected function whereTenant(Builder $query, Model|int|string|null $tenant): void
     {
         $tenancy = App::make(Tenancy::class);
 

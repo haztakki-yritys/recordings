@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Haztakki\Recordings\Enums\RecordingAction;
 use Haztakki\Recordings\Enums\RecordingStatus;
 use Haztakki\Recordings\Models\Recording;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
@@ -19,7 +20,7 @@ beforeEach(function (): void {
 it('refuses to let two recordings point at the same content row', function (): void {
     $recording = recordNote();
 
-    Recording::allowWrites(fn (): Recording => Recording::query()
+    Recording::allowWrites(fn (): Recording => Recordings::recordings()
         ->create([
             'recordable_type' => $recording->recordable_type,
             'recordable_id' => $recording->recordable_id,
@@ -102,7 +103,7 @@ it('refuses to change or delete history entries', function (string $change): voi
 it("refuses to remove a recording with history behind the purge's back", function (): void {
     $recording = recordNote();
 
-    expect(fn () => DB::transaction(fn () => Recording::query()
+    expect(fn () => DB::transaction(fn () => Recordings::recordings()
         ->whereKey($recording->getKey())
         ->delete()))->toThrow(QueryException::class)
         ->and(freshRecording($recording)->exists)->toBeTrue();

@@ -15,6 +15,9 @@
         <testsuite name="CustomTables">
             <directory>tests/CustomTables</directory>
         </testsuite>
+        <testsuite name="UlidKeys">
+            <directory>tests/UlidKeys</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>

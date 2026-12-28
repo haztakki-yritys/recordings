@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 #[WithoutTimestamps]
 class Attachment extends Model implements PurgesPhysicalStorage, Versioned
 {
+    use HasTestKey;
     use Recordable;
 
     /**

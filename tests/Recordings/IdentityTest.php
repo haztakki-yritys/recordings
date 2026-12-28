@@ -8,10 +8,11 @@ use Haztakki\Recordings\Identifiers\SqidIdentifier;
 use Haztakki\Recordings\Identifiers\UlidIdentifier;
 use Haztakki\Recordings\Identifiers\UuidIdentifier;
 use Haztakki\Recordings\Models\Recording;
-use Haztakki\Recordings\Models\RecordingEvent;
+use Haztakki\Recordings\Recordings;
 use Haztakki\Recordings\Rules\RecordingRules;
 use Haztakki\Recordings\Tests\Fixtures\Note;
 use Haztakki\Recordings\Tests\Fixtures\Tag;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Route;
@@ -40,6 +41,8 @@ it('fills a column identifier on every recording and history entry', function (s
     ]);
 
 it('stores nothing for the key and sqid identifiers', function (string $identifier): void {
+    skipWhenMadeFromIntegerKeys($identifier);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $recording = recordNote();
@@ -54,11 +57,11 @@ it('keeps the uuid a recording is given', function (): void {
 
     $uuid = (string) Str::uuid();
 
-    $recording = Recording::allowWrites(fn (): Recording => Recording::query()
+    $recording = Recording::allowWrites(fn (): Recording => Recordings::recordings()
         ->create([
             'uuid' => $uuid,
             'recordable_type' => (new Note)->getMorphClass(),
-            'recordable_id' => 999999,
+            'recordable_id' => unusedKey(),
             'status' => RecordingStatus::Active,
         ]));
 
@@ -83,6 +86,8 @@ it('uses a ulid for recordings outside the application by default', function ():
 });
 
 it('binds a recording to a route by the configured identifier only', function (string $identifier, string $other): void {
+    skipWhenMadeFromIntegerKeys($identifier, $other);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -106,6 +111,8 @@ it('binds a recording to a route by the configured identifier only', function (s
     ]);
 
 it('shows the sqid in arrays only when it is the identifier', function (): void {
+    skipWhenMadeFromIntegerKeys(SqidIdentifier::class);
+
     Config::set('haztakki-recordings.identifier', SqidIdentifier::class);
 
     $recording = recordNote();
@@ -115,12 +122,14 @@ it('shows the sqid in arrays only when it is the identifier', function (): void 
 });
 
 it('turns identifiers back into keys, whichever is configured', function (string $identifier): void {
+    skipWhenMadeFromIntegerKeys($identifier);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $first = recordNote('First');
     $second = recordNote('Second');
 
-    $keys = Recording::keysFromIdentifiers([$second->identifier(), $first->identifier(), 'nonsense']);
+    $keys = Recordings::recordingModel()::keysFromIdentifiers([$second->identifier(), $first->identifier(), 'nonsense']);
 
     sort($keys);
 
@@ -129,12 +138,14 @@ it('turns identifiers back into keys, whichever is configured', function (string
     ->with([KeyIdentifier::class, UuidIdentifier::class, UlidIdentifier::class, SqidIdentifier::class]);
 
 it('uses the configured identifier for history entries too', function (string $identifier): void {
+    skipWhenMadeFromIntegerKeys($identifier);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $entry = latestHistoryEntryOf(recordNote());
 
     expect($entry->getRouteKey())->toBe($entry->identifier())
-        ->and(RecordingEvent::keysFromIdentifiers([$entry->identifier()]))->toBe([$entry->getKey()]);
+        ->and(Recordings::recordingEventModel()::keysFromIdentifiers([$entry->identifier()]))->toBe([$entry->getKey()]);
 })
     ->with([KeyIdentifier::class, UuidIdentifier::class, UlidIdentifier::class, SqidIdentifier::class]);
 
@@ -151,6 +162,8 @@ it('refuses an identifier that is not an Identifier class', function (mixed $ide
     ->throws(LogicException::class, 'must be a class that implements');
 
 it('accepts the configured identifier, and nothing else, in the exists rule', function (string $identifier, string $other): void {
+    skipWhenMadeFromIntegerKeys($identifier, $other);
+
     Config::set('haztakki-recordings.identifier', $identifier);
 
     $recording = recordNote();
@@ -171,3 +184,25 @@ it('accepts the configured identifier, and nothing else, in the exists rule', fu
         'sqid' => [SqidIdentifier::class, 'id'],
         'key' => [KeyIdentifier::class, 'sqid'],
     ]);
+
+it('makes no model to read a key it has read before', function (): void {
+    $person = new class extends Model
+    {
+        public static int $made = 0;
+
+        public function __construct(array $attributes = [])
+        {
+            self::$made++;
+
+            parent::__construct($attributes);
+        }
+    };
+
+    $person::$made = 0;
+
+    foreach (range(1, 3) as $key) {
+        Recordings::keyOf($person::class, $key);
+    }
+
+    expect($person::$made)->toBe(1);
+});

@@ -241,7 +241,7 @@ class RecordingService
     /**
      * @param  class-string<Model>  $type
      */
-    public function touch(?int $recordingId, string $type): void
+    public function touch(int|string|null $recordingId, string $type): void
     {
         $recording = Recordings::recordingModel()::make();
         $updatedAtColumn = $recording->getUpdatedAtColumn();
@@ -261,8 +261,8 @@ class RecordingService
     }
 
     /**
-     * @param  list<int>  $added
-     * @param  list<int>  $removed
+     * @param  list<int|string>  $added
+     * @param  list<int|string>  $removed
      */
     public function recordLinkChanges(Recording $recording, string $link, array $added, array $removed): void
     {
@@ -408,11 +408,11 @@ class RecordingService
         }
     }
 
-    protected function creatorId(): ?int
+    protected function creatorId(): int|string|null
     {
         $creatorId = Context::get($this->creatorContextKey());
 
-        $this->ensureIntegerCreatorKey($creatorId);
+        $this->ensureCreatorKey($creatorId);
 
         if ($creatorId === null) {
             $this->ensureCreatorOptional();
@@ -424,7 +424,7 @@ class RecordingService
     /**
      * @param  array<string, mixed>  $unsavedAttributes
      */
-    protected function recordInTransaction(Model&Versioned $content, ?Recording $parent, ?int $creatorId, ?int $tenantKey, array $unsavedAttributes): Recording
+    protected function recordInTransaction(Model&Versioned $content, ?Recording $parent, int|string|null $creatorId, int|string|null $tenantKey, array $unsavedAttributes): Recording
     {
         $this->restoreUnsaved($content, $unsavedAttributes);
 
@@ -433,6 +433,8 @@ class RecordingService
         $this->lockActiveParent($parent);
 
         $content->save();
+
+        $this->ensureKeyFits($content);
 
         $recording = $this->recordings()
             ->forceCreate([
@@ -463,7 +465,7 @@ class RecordingService
         $this->ensureParentActive($parent);
     }
 
-    protected function rootIdUnder(?Recording $parent): ?int
+    protected function rootIdUnder(?Recording $parent): int|string|null
     {
         if (! $parent instanceof Recording) {
             return null;
@@ -474,10 +476,10 @@ class RecordingService
             ->whereKey($parent->getKey())
             ->value('root_id');
 
-        return is_int($parentRootId) ? $parentRootId : $parent->getKey();
+        return Recordings::nullableKey($parentRootId) ?? $parent->getKey();
     }
 
-    protected function nextPosition(?Recording $parent, ?int $tenantKey): int
+    protected function nextPosition(?Recording $parent, int|string|null $tenantKey): int
     {
         if (! $parent instanceof Recording) {
             $this->lockTopLevel();
@@ -494,7 +496,7 @@ class RecordingService
     /**
      * @param  array<string, mixed>|null  $payload
      */
-    protected function writeEvent(Recording $recording, RecordingAction $action, ?int $creatorId, ?int $previousRecordableId = null, ?array $payload = null): void
+    protected function writeEvent(Recording $recording, RecordingAction $action, int|string|null $creatorId, int|string|null $previousRecordableId = null, ?array $payload = null): void
     {
         $recording->events()
             ->forceCreate([
@@ -523,10 +525,10 @@ class RecordingService
     /**
      * @return Builder<Recording>
      */
-    protected function siblingsIn(?int $tenantKey): Builder
+    protected function siblingsIn(int|string|null $tenantKey): Builder
     {
         return $this->recordings()
-            ->when($this->tenancy->isEnabled(), fn (Builder $query): Builder => $query->whereTenant((int) $tenantKey));
+            ->when($this->tenancy->isEnabled(), fn (Builder $query): Builder => $query->whereTenant($tenantKey));
     }
 
     /**
@@ -592,7 +594,7 @@ class RecordingService
     /**
      * @param  array<string, mixed>  $attributes
      */
-    protected function saveExcludedChanges(Recording $recording, Model $current, array $attributes, ?int $creatorId): void
+    protected function saveExcludedChanges(Recording $recording, Model $current, array $attributes, int|string|null $creatorId): void
     {
         $current->fill($attributes);
 
@@ -626,8 +628,10 @@ class RecordingService
         return $changes;
     }
 
-    protected function pointAt(Recording $recording, Model $version, RecordingAction $action, ?int $creatorId): void
+    protected function pointAt(Recording $recording, Model $version, RecordingAction $action, int|string|null $creatorId): void
     {
+        $this->ensureKeyFits($version);
+
         $previousRecordableId = $recording->recordable_id;
 
         $recording->forceFill([
@@ -667,7 +671,7 @@ class RecordingService
         return ! $recording->hasParent();
     }
 
-    protected function reparent(Recording $recording, ?Recording $parent, ?int $creatorId): void
+    protected function reparent(Recording $recording, ?Recording $parent, int|string|null $creatorId): void
     {
         $previousParentId = $recording->parent_id;
         $previousRootId = $recording->root_id;
@@ -692,7 +696,7 @@ class RecordingService
     }
 
     /**
-     * @return list<int>
+     * @return list<int|string>
      */
     protected function subtreeKeys(Recording $root, bool $withInactive = true): array
     {
@@ -723,7 +727,7 @@ class RecordingService
         return $this->siblingsIn($recording->tenantKey())
             ->where('parent_id', $recording->parent_id)
             ->where('recordable_type', $recording->recordable_type)
-            ->whereKeyNot(array_map(fn (Recording $movingRecording): int => $movingRecording->getKey(), $moving))
+            ->whereKeyNot(array_map(fn (Recording $movingRecording): int|string => $movingRecording->getKey(), $moving))
             ->orderBy('position')
             ->orderBy('id')
             ->lockForUpdate()
@@ -745,7 +749,7 @@ class RecordingService
     }
 
     /**
-     * @param  list<int>  $keys
+     * @param  list<int|string>  $keys
      * @param  array<string, mixed>  $attributes
      */
     protected function changeStatus(array $keys, array $attributes): void
@@ -759,7 +763,7 @@ class RecordingService
     /**
      * @param  array<string, mixed>  $details
      */
-    protected function recordStatusChange(Recording $root, RecordingAction $action, RecordingStatus $previousStatus, ?int $creatorId, array $details = []): void
+    protected function recordStatusChange(Recording $root, RecordingAction $action, RecordingStatus $previousStatus, int|string|null $creatorId, array $details = []): void
     {
         $this->refreshStatus($root);
 
@@ -773,7 +777,7 @@ class RecordingService
     }
 
     /**
-     * @return list<int>
+     * @return list<int|string>
      */
     protected function groupKeys(Recording $root): array
     {
@@ -785,7 +789,7 @@ class RecordingService
     }
 
     /**
-     * @return list<int>
+     * @return list<int|string>
      */
     protected function nestedGroupRoots(Recording $root): array
     {
@@ -813,8 +817,8 @@ class RecordingService
     }
 
     /**
-     * @param  list<int>  $roots
-     * @return list<int>
+     * @param  list<int|string>  $roots
+     * @return list<int|string>
      */
     protected function membersOfGroups(array $roots): array
     {
@@ -830,7 +834,7 @@ class RecordingService
     }
 
     /**
-     * @return list<int>
+     * @return list<int|string>
      */
     protected function groupsDiscardedWith(Recording $root): array
     {
@@ -841,7 +845,7 @@ class RecordingService
 
         $nestedRoots = $discarded?->payload['nested_groups'] ?? [];
 
-        return is_array($nestedRoots) ? array_values(array_filter($nestedRoots, is_int(...))) : [];
+        return is_array($nestedRoots) ? array_values(array_filter($nestedRoots, fn (mixed $key): bool => is_int($key) || is_string($key))) : [];
     }
 
     private function creatorContextKey(): string
@@ -948,12 +952,24 @@ class RecordingService
     }
 
     /**
-     * @phpstan-assert int|null $creatorId
+     * @phpstan-assert int|string|null $creatorId
      */
-    private function ensureIntegerCreatorKey(mixed $creatorId): void
+    private function ensureCreatorKey(mixed $creatorId): void
     {
-        if ($creatorId !== null && ! is_int($creatorId)) {
-            throw new LogicException('Only users with integer keys can be credited with changes.');
+        if ($creatorId !== null && Recordings::keyOf(Recordings::userModel(), $creatorId) !== $creatorId) {
+            throw new LogicException(sprintf('Only someone with the same type of key as [%s] can be credited with changes.', Recordings::userModel()));
+        }
+    }
+
+    // Every kind of content shares one column, so their keys must all be of the type the recording's own key is.
+    private function ensureKeyFits(Model $content): void
+    {
+        $key = $content->getKey();
+
+        $fits = Recordings::hasIntegerKeys() ? is_numeric($key) : is_string($key) && $key !== '';
+
+        if (! $fits) {
+            throw new LogicException(sprintf('[%s] must have the same type of key as [%s].', $content::class, Recordings::recordingModel()));
         }
     }
 
@@ -1024,7 +1040,7 @@ class RecordingService
     }
 
     /**
-     * @return array<string, int|null>
+     * @return array<string, int|string|null>
      */
     private function tenantAttributesOf(Recording $recording): array
     {
@@ -1061,7 +1077,7 @@ class RecordingService
         }
     }
 
-    private function parentIdOf(int $recordingId): ?int
+    private function parentIdOf(int|string $recordingId): int|string|null
     {
         $parentId = $this->recordings()
             ->withInactive()
@@ -1069,10 +1085,10 @@ class RecordingService
             ->sharedLock()
             ->value('parent_id');
 
-        return is_int($parentId) ? $parentId : null;
+        return Recordings::nullableKey($parentId);
     }
 
-    private function moveSubtreeToRoot(Recording $recording, ?int $previousRootId): void
+    private function moveSubtreeToRoot(Recording $recording, int|string|null $previousRootId): void
     {
         if ($recording->isRootedAt($previousRootId)) {
             return;
@@ -1094,11 +1110,11 @@ class RecordingService
 
     /**
      * @param  EloquentCollection<int, Recording>  $recordings
-     * @return list<int>
+     * @return list<int|string>
      */
     private function keysOf(EloquentCollection $recordings): array
     {
-        return array_values($recordings->map(fn (Recording $recording): int => $recording->getKey())
+        return array_values($recordings->map(fn (Recording $recording): int|string => $recording->getKey())
             ->all());
     }
 
@@ -1216,7 +1232,7 @@ class RecordingService
         return $recordings->filter(fn (Recording $recording): bool => $recording->isArchived() && $recording->isArchivedOnItsOwn());
     }
 
-    private function ensureInSameTenant(?Recording $parent, ?int $tenantKey): void
+    private function ensureInSameTenant(?Recording $parent, int|string|null $tenantKey): void
     {
         if ($parent instanceof Recording) {
             $this->tenancy->ensureSameTenant($parent->tenantKey(), $tenantKey, 'A recording and its parent must belong to the same tenant.');
@@ -1234,7 +1250,7 @@ class RecordingService
             }
 
             if (in_array($ancestorId, $visitedIds, true)) {
-                throw new LogicException(sprintf('The recording tree loops back on itself at recording [%d].', $ancestorId));
+                throw new LogicException(sprintf('The recording tree loops back on itself at recording [%s].', $ancestorId));
             }
 
             $visitedIds[] = $ancestorId;
@@ -1244,15 +1260,15 @@ class RecordingService
     }
 
     /**
-     * @param  list<int>  $visitedKeys
-     * @param  list<int>  $nextKeys
+     * @param  list<int|string>  $visitedKeys
+     * @param  list<int|string>  $nextKeys
      */
     private function ensureNotRevisited(array $visitedKeys, array $nextKeys): void
     {
         $revisited = array_intersect($nextKeys, $visitedKeys);
 
         if ($revisited !== []) {
-            throw new LogicException(sprintf('The recording tree loops back on itself at recording [%d].', reset($revisited)));
+            throw new LogicException(sprintf('The recording tree loops back on itself at recording [%s].', reset($revisited)));
         }
     }
 }
